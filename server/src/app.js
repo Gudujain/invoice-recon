@@ -1,17 +1,22 @@
 
 const express = require("express");
 const cors = require("cors");
+const healthRoutes = require("./routes/health.routes");
+const errorHandler = require("./middleware/errorHandler");
 
 const app = express();
 
-app.use(cors());
+const clientOrigin = process.env.CLIENT_URL || "http://localhost:5173";
+
+app.use(cors({ origin: [clientOrigin] }));
 app.use(express.json());
 
-app.get("/api/health", (req, res) => {
-    res.json({
-    success: true,
-    message: "Invoice Reconciliation API is running!"
-    });
+app.use("/api/health", healthRoutes);
+
+app.use((req, res) => {
+    res.status(404).json({ success: false, message: "Route not found." });
 });
+
+app.use(errorHandler);
 
 module.exports = app;
