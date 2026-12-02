@@ -1,5 +1,9 @@
 const { STATUS_CODES } = require("node:http");
 
+function notFound(req, res) {
+    return res.status(404).json({ success: false, message: "Route not found." });
+}
+
 function errorHandler(error, req, res, next) {
     if (res.headersSent) {
         return next(error);
@@ -16,4 +20,4 @@ function errorHandler(error, req, res, next) {
     });
 }
 
-module.exports = errorHandler;
+module.exports = { notFound, errorHandler };
