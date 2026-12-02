@@ -1,37 +1,39 @@
-import { useEffect, useState } from "react";
-import API from "./api/axios";
-import "./App.css";
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
+import AppLayout from './components/AppLayout.jsx'
+import Dashboard from './pages/Dashboard.jsx'
+import PlaceholderPage from './pages/PlaceholderPage.jsx'
 
-function App() {
-  const [status, setStatus] = useState("Checking backend...");
-  const [error, setError] = useState("");
+const pages = [
+  { path: '/', title: 'Dashboard', icon: '▦', group: 'Workspace' },
+  { path: '/customers', title: 'Customers', icon: '♙', group: 'Workspace' },
+  { path: '/invoices', title: 'Invoices', icon: '▤', group: 'Workspace' },
+  { path: '/transactions', title: 'Transactions', icon: '⇄', group: 'Workspace' },
+  { path: '/reconciliation', title: 'Reconciliation', icon: '⊞', group: 'Workspace' },
+  { path: '/reports', title: 'Reports', icon: '▥', group: 'Workspace' },
+  { path: '/audit-logs', title: 'Audit Logs', icon: '≡', group: 'Administration' },
+  { path: '/settings', title: 'Settings', icon: '⚙', group: 'Administration' },
+  { path: '/login', title: 'Login', icon: '↪', group: 'Administration' },
+]
 
-  useEffect(() => {
-    const checkBackend = async () => {
-      try {
-        const response = await API.get("/health");
-        setStatus(response.data.message);
-      } catch (err) {
-        setStatus("Backend connection failed");
-        setError(err.message);
-      }
-    };
+const router = createBrowserRouter([
+  {
+    element: <AppLayout pages={pages} />,
+    children: [
+      ...pages.map(({ path, title, icon }) => ({
+        ...(path === '/' ? { index: true } : { path }),
+        handle: { title },
+        element: path === '/' ? <Dashboard /> : <PlaceholderPage title={title} icon={icon} />,
+      })),
+      { path: '/dashboard', element: <Navigate to="/" replace /> },
+      {
+        path: '*',
+        handle: { title: 'Page not found' },
+        element: <PlaceholderPage title="Page not found" icon="?" missing />,
+      },
+    ],
+  },
+])
 
-    checkBackend();
-  }, []);
-
-  return (
-    <div className="app">
-      <h1>Invoice Reconciliation Engine</h1>
-      <p>Manage invoices and reconcile payments in one place.</p>
-
-      <div className="status">
-        <h2>Backend Connection</h2>
-        <p>{status}</p>
-        {error && <p>{error}</p>}
-      </div>
-    </div>
-  );
+export default function App() {
+  return <RouterProvider router={router} />
 }
-
-export default App;
