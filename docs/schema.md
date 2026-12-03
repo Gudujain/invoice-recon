@@ -1,8 +1,8 @@
 # Shared Database Schema Contract v1.1
 
 Source: Shared Database Schema Contract (Day 2), Version 1.1, sections 1–5,
-with the approved shared-foundation corrections. All seven models below are
-**planned**. Their model files have yet to be implemented.
+with the approved shared-foundation corrections. Each model's implementation
+status is listed below.
 
 ## Shared conventions
 
@@ -115,7 +115,7 @@ Indexes (all non-unique)
 - `{ tenantId: 1, aliases: 1 }`.
 - `{ tenantId: 1, status: 1 }`.
 
-## Invoice (planned, Member 2)
+## Invoice (implemented, Member 2)
 
 A bill issued to a customer. Collection `invoices`. Tenant-owned.
 
@@ -138,7 +138,7 @@ The document hook enforces the money, date, status and same-tenant customer
 rules. `draft`, `unpaid`, and `cancelled` require zero `paidPaise`.
 `partially_paid` requires positive `paidPaise` below `totalPaise`.
 `paid` requires `paidPaise === totalPaise`. Reverse payments before cancelling.
-Change `paidPaise` and `status` in the same save. The planned
+Change `paidPaise` and `status` in the same save.
 `Invoice.statusForPayment(totalPaise, paidPaise)` returns `unpaid` for zero,
 `partially_paid` for a positive amount below total, and `paid` for the full
 amount on valid input. Balance due is calculated as `totalPaise - paidPaise`.
@@ -150,7 +150,7 @@ Indexes
 - `{ tenantId: 1, status: 1, dueDate: 1 }`.
 - `{ tenantId: 1, issueDate: -1 }`.
 
-## Transaction (planned, Member 2)
+## Transaction (implemented, Member 2)
 
 One imported bank statement row. Collection `transactions`. Tenant-owned.
 
@@ -182,7 +182,7 @@ Indexes
 - `{ tenantId: 1, transactionDate: -1 }`.
 - `{ tenantId: 1, amountPaise: 1 }`.
 
-## MatchReview (planned, Member 2)
+## MatchReview (implemented, Member 2)
 
 One proposed or decided link between one transaction and one invoice.
 Collection `match_reviews`. Tenant-owned.
@@ -228,7 +228,7 @@ in the same MongoDB transaction as the update. The proposed
 - Invoice references one Customer in the same tenant. MatchReview references
   one Invoice and one Transaction in the same tenant. Separate pair records
   support multiple candidates and splitting a payment across invoices.
-- Future Invoice and MatchReview document hooks must call `assertSameTenant`
+- Invoice and MatchReview document hooks call `assertSameTenant`
   on creation and when the relevant references change. Query updates, bulk
   operations, and direct database access can bypass document hooks. Enforce
   equivalent reference and financial checks on those paths. Query validators
