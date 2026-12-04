@@ -2,7 +2,9 @@ const mongoose = require("mongoose");
 const User = require("../models/User");
 const Tenant = require("../models/Tenant");
 const TenantMember = require("../models/TenantMember");
-const { hashPassword } = require("../utils/password");
+const { hashPassword, comparePassword } = require("../utils/password");
+
+const { signToken } = require("../utils/jwt");
 
 class RegistrationError extends Error {
   constructor(message, status) {
@@ -89,7 +91,47 @@ const registerUser = async ({
   }
 };
 
+function publicUser(user) {
+  return {
+    id: user._id.toString(),
+    name: user.name,
+    email: user.email,
+    defaultTenantId: user.defaultTenantId?.toString() ?? null
+  };
+}
+
+async function loginUser({ email, password }) {
+  const user = await User.findOne({ email: email.trim().toLowerCase() })
+    .select("name email defaultTenantId status +passwordHash")
+    .lean();
+
+  if (!user || !(await comparePassword(password, user.passwordHash)) || user.status !== "active") {
+    return null;
+  }
+
+  const memberships = await TenantMember.find({ userId: user._id, status: "active" })
+    .select("tenantId role")
+    .populate({ path: "tenantId", match: { status: "active" }, select: "name" })
+    .lean();
+
+  const tenants = memberships.filter(({ tenantId }) => tenantId).map(({ tenantId, role }) => ({
+    tenantId: tenantId._id.toString(),
+    name: tenantId.name,
+    role
+  }));
+  const identity = publicUser(user);
+  const token = signToken({ userId: identity.id });
+  return { token, user: identity, tenants };
+}
+
+function getMe(user) {
+  return { user, tenant: null, role: null };
+}
+
 module.exports = {
+  loginUser,
+  getMe,
+  publicUser,
   registerUser,
   RegistrationError
 };
