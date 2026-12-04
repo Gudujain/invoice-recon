@@ -1,0 +1,320 @@
+[1mdiff --git a/.env.example b/.env.example[m
+[1mindex 50df44b..c42205c 100644[m
+[1m--- a/.env.example[m
+[1m+++ b/.env.example[m
+[36m@@ -1,4 +1,6 @@[m
+ PORT=5000[m
+[31m-MONGO_URI=[m
+[32m+[m[32mMONGO_URI=mongodb+srv://USERNAME:PASSWORD@CLUSTER_HOST/invoice_recon_b_dev[m
+[32m+[m[32mNODE_ENV=development[m
+[32m+[m[32mALLOW_SEED=false[m
+ JWT_SECRET=[m
+[31m-CLIENT_URL=http://localhost:5173[m
+\ No newline at end of file[m
+[32m+[m[32mCLIENT_URL=http://localhost:5173[m
+[1mdiff --git a/docs/decisions.md b/docs/decisions.md[m
+[1mindex e69de29..c9a49c6 100644[m
+[1m--- a/docs/decisions.md[m
+[1m+++ b/docs/decisions.md[m
+[36m@@ -0,0 +1,57 @@[m
+[32m+[m[32m# Database decisions[m
+[32m+[m
+[32m+[m[32m## Money and allocation[m
+[32m+[m
+[32m+[m[32mStore money as integer paise. For example, adding 10 paise and 20 paise gives[m
+[32m+[m[32mexactly 30 paise. Fractional rupee arithmetic instead uses binary floating[m
+[32m+[m[32mpoint, which cannot represent some decimal fractions exactly. JavaScript safe[m
+[32m+[m[32mintegers preserve each whole paise up to `Number.MAX_SAFE_INTEGER`. Check[m
+[32m+[m[32mcalculated totals too, since adding individually valid amounts can exceed that[m
+[32m+[m[32mlimit. Schema validation protects amounts on individual documents.[m
+[32m+[m
+[32m+[m[32m`paise()` accepts field options such as `required`, `default`, and stricter[m
+[32m+[m[32mnumeric `min` and `max` values. It controls the Number type and safe-integer[m
+[32m+[m[32mvalidator, and clamps bounds to the safe paise range.[m
+[32m+[m
+[32m+[m[32mInvoice and Transaction status must agree with their payment amounts.[m
+[32m+[m[32mMatchReview holds the current decision for a transaction-invoice pair. Future[m
+[32m+[m[32mappend-only audit events will preserve each historical decision.[m
+[32m+[m
+[32m+[m[32mThe future allocation service must update Invoice, Transaction, and MatchReview[m
+[32m+[m[32min one MongoDB transaction. It must enforce remaining balances and handle[m
+[32m+[m[32mretries and concurrent allocations so a payment cannot be applied twice or[m
+[32m+[m[32mexceed the available amount.[m
+[32m+[m
+[32m+[m[32m## Tenant isolation[m
+[32m+[m
+[32m+[m[32mAn immutable `tenantId` helps prevent accidental ownership changes at the model[m
+[32m+[m[32mlevel. API-level tenant isolation requires authenticated membership checks[m
+[32m+[m[32mand tenant-scoped queries for all tenant-owned reads and writes. Schema checks[m
+[32m+[m[32malone cannot establish that a caller is authorized. Apply the same reference[m
+[32m+[m[32mchecks through document hooks and through any other write paths, including[m
+[32m+[m[32mquery updates, bulk operations, and direct database access.[m
+[32m+[m
+[32m+[m[32m## Local seed and test scripts[m
+[32m+[m
+[32m+[m[32mUse a separate development database per developer. Member 1 uses[m
+[32m+[m[32m`invoice_recon_a_dev` and Member 2 uses `invoice_recon_b_dev`. The earlier[m
+[32m+[m[32m`invoice_dev_a` example is invalid because its name has no approved suffix.[m
+[32m+[m[32mBoth developers use the same synthetic IDs and emails.[m
+[32m+[m
+[32m+[m[32mSet `MONGO_URI` manually in local `server/.env`, with your assigned database[m
+[32m+[m[32mname in the URI path. Set `NODE_ENV=development` and keep `ALLOW_SEED=false`[m
+[32m+[m[32munless deliberately running a future seed or query script. The guard loads[m
+[32m+[m[32m`server/.env` when invoked and honors existing environment variables.[m
+[32m+[m
+[32m+[m[32mOnly the two names above are allowlisted today. Add each approved future[m
+[32m+[m[32mdatabase explicitly to the allowlist in `server/src/seed/seedGuard.js` and[m
+[32m+[m[32mrequire a name ending in `_dev`, `_test`, or `_seed`. A matching suffix[m
+[32m+[m[32malone grants no access. Run the guard in a fresh script process using the[m
+[32m+[m[32mdefault Mongoose connection, with models registered on that connection and[m
+[32m+[m[32mautomatic creation and indexing left to the guard. It rejects production and[m
+[32m+[m[32mrequires the exact string `ALLOW_SEED=true`. It verifies the database name in[m
+[32m+[m[32mthe URI before connecting, checks the actual database name again once connected,[m
+[32m+[m[32mand only then creates registered model indexes. It disconnects and throws if[m
+[32m+[m[32mthe connected name differs. Use database credentials[m
+[32m+[m[32mrestricted to the assigned development database. A database name check[m
+[32m+[m[32mcannot establish which cluster the credentials point to.[m
+[1mdiff --git a/docs/schema.md b/docs/schema.md[m
+[1mindex e69de29..adceec2 100644[m
+[1m--- a/docs/schema.md[m
+[1m+++ b/docs/schema.md[m
+[36m@@ -0,0 +1,261 @@[m
+[32m+[m[32m# Shared Database Schema Contract v1.1[m
+[32m+[m
+[32m+[m[32mSource: Shared Database Schema Contract (Day 2), Version 1.1, sections 1–5,[m
+[32m+[m[32mwith the approved shared-foundation corrections. All seven models below are[m
+[32m+[m[32m**planned**. Their model files have yet to be implemented.[m
+[32m+[m
+[32m+[m[32m## Shared conventions[m
+[32m+[m
+[32m+[m[32m- Register each singular PascalCase model under its exact name, in a matching[m
+[32m+[m[32m  `server/src/models/<ModelName>.js` file. Set the collection name explicitly.[m
+[32m+[m[32m- Use camelCase field names and ObjectId relationships with the exact Mongoose[m
+[32m+[m[32m  `ref` names below. References use an `Id` suffix. User references with a[m
+[32m+[m[32m  designated role use names such as `createdByUserId`.[m
+[32m+[m[32m- Every tenant-owned model uses `tenantIdField`: required, immutable ObjectId,[m
+[32m+[m[32m  ref `Tenant`. `User` and `Tenant` are global models. A Tenant's own `_id`[m
+[32m+[m[32m  identifies the workspace.[m
+[32m+[m[32m- Each schema uses `timestamps: true`, which supplies `createdAt` and[m
+[32m+[m[32m  `updatedAt` as automatic Date fields. Fields marked optional without a[m
+[32m+[m[32m  listed default have no contract-defined default.[m
+[32m+[m[32m- Use `trim: true` for strings. Lowercase emails and aliases, and omit optional[m
+[32m+[m[32m  empty strings. Use the shared constants for lowercase snake_case enums.[m
+[32m+[m[32m- Store whole paise in fields ending in `Paise` via `paise()`. Values must pass[m
+[32m+[m[32m  `Number.isSafeInteger` and fall between zero and `Number.MAX_SAFE_INTEGER`,[m
+[32m+[m[32m  subject to any stricter field rules below.[m
+[32m+[m[32m- Dates use Mongoose Date and are stored in UTC. Date-only values are stored at[m
+[32m+[m[32m  midnight UTC.[m
+[32m+[m[32m- Preserve financial records during normal application operations. Use the[m
+[32m+[m[32m  applicable lifecycle status, such as `archived`, `cancelled`, or `reversed`.[m
+[32m+[m[32m- An invoice is overdue when `dueDate` has passed and its status is `unpaid` or[m
+[32m+[m[32m  `partially_paid`. Calculate overdue status when needed.[m
+[32m+[m
+[32m+[m[32m## Tenant (planned, Member 1)[m
+[32m+[m
+[32m+[m[32mOne business workspace. Collection `tenants`. Global model.[m
+[32m+[m
+[32m+[m[32m- `name` — required String, trimmed, 2–100 characters.[m
+[32m+[m[32m- `legalName` — optional String, trimmed, at most 150 characters.[m
+[32m+[m[32m- `gstin` — optional String, uppercase, matches `/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/`.[m
+[32m+[m[32m- `email` — optional String, lowercase, trimmed, simple email pattern.[m
+[32m+[m[32m- `phone` — optional String, matches `/^[0-9+ -]{7,15}$/`.[m
+[32m+[m[32m- `addressLine1` — optional String, trimmed, at most 200 characters.[m
+[32m+[m[32m- `city` — optional String, trimmed.[m
+[32m+[m[32m- `state` — optional String, trimmed.[m
+[32m+[m[32m- `pincode` — optional String, matches `/^[0-9]{6}$/`.[m
+[32m+[m[32m- `status` — required String, default `active`, `TENANT_STATUSES` (`active`, `suspended`).[m
+[32m+[m[32m- `createdByUserId` — required ObjectId, ref `User`.[m
+[32m+[m[32m- `createdAt`, `updatedAt` — automatic Date fields.[m
+[32m+[m
+[32m+[m[32mIndexes[m
+[32m+[m
+[32m+[m[32m- `{ gstin: 1 }` — globally unique, with `partialFilterExpression: { gstin: { $type: 'string' } }`.[m
+[32m+[m[32m  Tenants can omit GSTIN.[m
+[32m+[m[32m- `{ name: 1 }`.[m
+[32m+[m
+[32m+[m[32m## User (planned, Member 1)[m
+[32m+[m
+[32m+[m[32mOne person who can log in. Collection `users`. Global model. Membership and[m
+[32m+[m[32mrole are represented by `TenantMember`.[m
+[32m+[m
+[32m+[m[32m- `name` — required String, trimmed, 2–100 characters.[m
+[32m+[m[32m- `email` — required String, lowercase, trimmed, email pattern, globally unique.[m
+[32m+[m[32m- `passwordHash` — required String, `select: false`, minimum length 20, stores the bcrypt hash.[m
+[32m+[m[32m- `status` — required String, default `active`, `USER_STATUSES` (`active`, `disabled`).[m
+[32m+[m[32m- `defaultTenantId` — optional ObjectId, ref `Tenant`, workspace opened after login.[m
+[32m+[m[32m- `lastLoginAt` — optional Date.[m
+[32m+[m[32m- `createdAt`, `updatedAt` — automatic Date fields.[m
+[32m+[m
+[32m+[m[32mIndex[m
+[32m+[m
+[32m+[m[32m- `{ email: 1 }` — globally unique.[m
+[32m+[m
+[32m+[m[32m## TenantMember (planned, Member 1)[m
+[32m+[m
+[32m+[m[32mJoins a user to a tenant and stores their role for that tenant.[m
+[32m+[m[32mCollection `tenant_members`. Tenant-owned.[m
+[32m+[m
+[32m+[m[32m- `tenantId` — required immutable ObjectId, ref `Tenant`.[m
+[32m+[m[32m- `userId` — required ObjectId, ref `User`.[m
+[32m+[m[32m- `role` — required String, default `accountant`, `MEMBER_ROLES` (`admin`, `accountant`).[m
+[32m+[m[32m- `status` — required String, default `active`, `MEMBER_STATUSES` (`active`, `invited`, `suspended`).[m
+[32m+[m[32m- `invitedByUserId` — optional ObjectId, ref `User`.[m
+[32m+[m[32m- `joinedAt` — optional Date, default `Date.now`.[m
+[32m+[m[32m- `createdAt`, `updatedAt` — automatic Date fields.[m
+[32m+[m
+[32m+[m[32mIndexes[m
+[32m+[m
+[32m+[m[32m- `{ tenantId: 1, userId: 1 }` — unique membership per tenant and user.[m
+[32m+[m[32m- `{ userId: 1, status: 1 }` — lists a user's memberships by status.[m
+[32m+[m[32m- `{ tenantId: 1, role: 1 }`.[m
+[32m+[m
+[32m+[m[32m## Customer (planned, Member 1)[m
+[32m+[m
+[32m+[m[32mOne business or person the tenant invoices. Collection `customers`.[m
+[32m+[m[32mTenant-owned.[m
+[32m+[m
+[32m+[m[32m- `tenantId` — required immutable ObjectId, ref `Tenant`.[m
+[32m+[m[32m- `name` — required String, trimmed, 2–150 characters.[m
+[32m+[m[32m- `email` — optional String, lowercase, trimmed, email pattern.[m
+[32m+[m[32m- `phone` — optional String, matches `/^[0-9+ -]{7,15}$/`.[m
+[32m+[m[32m- `gstin` — optional String, uppercase, same pattern as Tenant GSTIN.[m
+[32m+[m[32m- `addressLine1` — optional String, trimmed, at most 200 characters.[m
+[32m+[m[32m- `city` — optional String, trimmed.[m
+[32m+[m[32m- `state` — optional String, trimmed.[m
+[32m+[m[32m- `pincode` — optional String, matches `/^[0-9]{6}$/`.[m
+[32m+[m[32m- `aliases` — optional `[String]`, default `[]`, lowercase and trim each alias.[m
+[32m+[m[32m  Holds other names that appear in bank statements.[m
+[32m+[m[32m- `status` — required String, default `active`, `CUSTOMER_STATUSES` (`active`, `archived`).[m
+[32m+[m[32m- `notes` — optional String, at most 500 characters.[m
+[32m+[m[32m- `createdAt`, `updatedAt` — automatic Date fields.[m
+[32m+[m
+[32m+[m[32mIndexes (all non-unique)[m
+[32m+[m
+[32m+[m[32m- `{ tenantId: 1, name: 1 }`.[m
+[32m+[m[32m- `{ tenantId: 1, email: 1 }`.[m
+[32m+[m[32m- `{ tenantId: 1, aliases: 1 }`.[m
+[32m+[m[32m- `{ tenantId: 1, status: 1 }`.[m
+[32m+[m
+[32m+[m[32m## Invoice (planned, Member 2)[m
+[32m+[m
+[32m+[m[32mA bill issued to a customer. Collection `invoices`. Tenant-owned.[m
+[32m+[m
+[32m+[m[32m- `tenantId` — required immutable ObjectId, ref `Tenant`.[m
+[32m+[m[32m- `invoiceNumber` — required String, trimmed, uppercase, 1–30 characters.[m
+[32m+[m[32m- `customerId` — required ObjectId, ref `Customer`, the sole customer reference.[m
+[32m+[m[32m- `issueDate` — required Date.[m
+[32m+[m[32m- `dueDate` — required Date, on or after `issueDate`.[m
+[32m+[m[32m- `subtotalPaise` — required Number, `paise()`.[m
+[32m+[m[32m- `taxPaise` — required Number, default `0`, `paise()`.[m
+[32m+[m[32m- `totalPaise` — required Number, `paise()`, at least 1 and equal to `subtotalPaise + taxPaise`.[m
+[32m+[m[32m- `paidPaise` — required Number, default `0`, `paise()`, at most `totalPaise`.[m
+[32m+[m[32m- `status` — required String, default `unpaid`, `INVOICE_STATUSES`[m
+[32m+[m[32m  (`draft`, `unpaid`, `partially_paid`, `paid`, `cancelled`).[m
+[32m+[m[32m- `notes` — optional String, at most 500 characters.[m
+[32m+[m[32m- `createdByUserId` — optional ObjectId, ref `User`.[m
+[32m+[m[32m- `createdAt`, `updatedAt` — automatic Date fields.[m
+[32m+[m
+[32m+[m[32mThe document hook enforces the money, date, status and same-tenant customer[m
+[32m+[m[32mrules. `draft`, `unpaid`, and `cancelled` require zero `paidPaise`.[m
+[32m+[m[32m`partially_paid` requires positive `paidPaise` below `totalPaise`.[m
+[32m+[m[32m`paid` requires `paidPaise === totalPaise`. Reverse payments before cancelling.[m
+[32m+[m[32mChange `paidPaise` and `status` in the same save. The planned[m
+[32m+[m[32m`Invoice.statusForPayment(totalPaise, paidPaise)` returns `unpaid` for zero,[m
+[32m+[m[32m`partially_paid` for a positive amount below total, and `paid` for the full[m
+[32m+[m[32mamount on valid input. Balance due is calculated as `totalPaise - paidPaise`.[m
+[32m+[m
+[32m+[m[32mIndexes[m
+[32m+[m
+[32m+[m[32m- `{ tenantId: 1, invoiceNumber: 1 }` — unique per tenant.[m
+[32m+[m[32m- `{ tenantId: 1, customerId: 1 }`.[m
+[32m+[m[32m- `{ tenantId: 1, status: 1, dueDate: 1 }`.[m
+[32m+[m[32m- `{ tenantId: 1, issueDate: -1 }`.[m
+[32m+[m
+[32m+[m[32m## Transaction (planned, Member 2)[m
+[32m+[m
+[32m+[m[32mOne imported bank statement row. Collection `transactions`. Tenant-owned.[m
+[32m+[m
+[32m+[m[32m- `tenantId` — required immutable ObjectId, ref `Tenant`.[m
+[32m+[m[32m- `bankReference` — required String, trimmed, 1–100 characters, bank reference[m
+[32m+[m[32m  or UTR. The importer generates one from a row hash if the CSV omits it.[m
+[32m+[m[32m- `transactionDate` — required Date.[m
+[32m+[m[32m- `description` — required String, trimmed, at most 500 characters.[m
+[32m+[m[32m- `amountPaise` — required Number, `paise()`, greater than zero. Direction[m
+[32m+[m[32m  comes from `type`.[m
+[32m+[m[32m- `type` — required String, default `credit`, `TRANSACTION_TYPES` (`credit`, `debit`).[m
+[32m+[m[32m  A credit represents money received.[m
+[32m+[m[32m- `balancePaise` — optional Number, `paise()`, statement running balance.[m
+[32m+[m[32m- `allocatedPaise` — required Number, default `0`, `paise()`, at most `amountPaise`.[m
+[32m+[m[32m- `status` — required String, default `unmatched`, `TRANSACTION_STATUSES`[m
+[32m+[m[32m  (`unmatched`, `suggested`, `partially_matched`, `matched`, `ignored`).[m
+[32m+[m[32m- `importBatchId` — optional String, plain text label for a CSV upload.[m
+[32m+[m[32m- `createdAt`, `updatedAt` — automatic Date fields.[m
+[32m+[m
+[32m+[m[32mThe document hook enforces the allocation bound and checks that `unmatched`,[m
+[32m+[m[32m`suggested`, and `ignored` have zero `allocatedPaise`. `partially_matched`[m
+[32m+[m[32mrequires positive `allocatedPaise` below `amountPaise`. `matched` requires[m
+[32m+[m[32m`allocatedPaise === amountPaise`.[m
+[32m+[m
+[32m+[m[32mIndexes[m
+[32m+[m
+[32m+[m[32m- `{ tenantId: 1, bankReference: 1 }` — unique per tenant.[m
+[32m+[m[32m- `{ tenantId: 1, status: 1, transactionDate: -1 }`.[m
+[32m+[m[32m- `{ tenantId: 1, transactionDate: -1 }`.[m
+[32m+[m[32m- `{ tenantId: 1, amountPaise: 1 }`.[m
+[32m+[m
+[32m+[m[32m## MatchReview (planned, Member 2)[m
+[32m+[m
+[32m+[m[32mOne proposed or decided link between one transaction and one invoice.[m
+[32m+[m[32mCollection `match_reviews`. Tenant-owned.[m
+[32m+[m
+[32m+[m[32m- `tenantId` — required immutable ObjectId, ref `Tenant`.[m
+[32m+[m[32m- `transactionId` — required ObjectId, ref `Transaction`.[m
+[32m+[m[32m- `invoiceId` — required ObjectId, ref `Invoice`.[m
+[32m+[m[32m- `status` — required String, default `pending`, `MATCH_STATUSES`[m
+[32m+[m[32m  (`pending`, `confirmed`, `rejected`, `reversed`). Holds both match state and review decision.[m
+[32m+[m[32m- `matchMethod` — required String, default `auto`, `MATCH_METHODS` (`auto`, `manual`).[m
+[32m+[m[32m  `auto` means an engine suggestion. `manual` means a person chose the match.[m
+[32m+[m[32m- `confidenceScore` — required Number, default `0`, integer from 0 through 100.[m
+[32m+[m[32m- `reasons` — optional `[String]`, default `[]`, short explanations such as[m
+[32m+[m[32m  `invoice_number_found`, `exact_amount`, or `name_similar`.[m
+[32m+[m[32m- `allocatedPaise` — required Number, default `0`, `paise()`, amount applied when confirmed.[m
+[32m+[m[32m- `decidedByUserId` — optional ObjectId, ref `User`, omitted while `pending`.[m
+[32m+[m[32m- `decidedAt` — optional Date.[m
+[32m+[m[32m- `reviewNote` — optional String, at most 300 characters.[m
+[32m+[m[32m- `createdAt`, `updatedAt` — automatic Date fields.[m
+[32m+[m
+[32m+[m[32mIndexes[m
+[32m+[m
+[32m+[m[32m- `{ tenantId: 1, transactionId: 1, invoiceId: 1 }` — unique per pair within a tenant.[m
+[32m+[m[32m- `{ tenantId: 1, status: 1 }`.[m
+[32m+[m[32m- `{ tenantId: 1, invoiceId: 1 }`.[m
+[32m+[m[32m- `{ tenantId: 1, transactionId: 1 }`.[m
+[32m+[m
+[32m+[m[32mThese records hold the current state of the pair. A `pending` pair may become[m
+[32m+[m[32m`confirmed` or `rejected`. A `confirmed` pair may become `reversed`. A[m
+[32m+[m[32m`rejected` or `reversed` pair may return to `pending` or `confirmed`. The[m
+[32m+[m[32mlatest decision replaces `decidedByUserId`, `decidedAt`, `reviewNote`, and[m
+[32m+[m[32m`allocatedPaise`. Future append-only audit events will preserve each decision[m
+[32m+[m[32min the same MongoDB transaction as the update. The proposed[m
+[32m+[m[32m`match_review_events` collection would store `tenantId`, `matchReviewId`,[m
+[32m+[m[32m`fromStatus`, `toStatus`, `userId`, `allocatedPaise`, `note`, and `createdAt`.[m
+[32m+[m
+[32m+[m[32m## Relationships and enforcement[m
+[32m+[m
+[32m+[m[32m- User and Tenant have a many-to-many relationship through TenantMember. A[m
+[32m+[m[32m  person can be an admin in one tenant and an accountant in another.[m
+[32m+[m[32m- Tenant directly owns TenantMember, Customer, Invoice, Transaction, and[m
+[32m+[m[32m  MatchReview. Financial documents carry `tenantId` directly for scoped queries.[m
+[32m+[m[32m- Invoice references one Customer in the same tenant. MatchReview references[m
+[32m+[m[32m  one Invoice and one Transaction in the same tenant. Separate pair records[m
+[32m+[m[32m  support multiple candidates and splitting a payment across invoices.[m
+[32m+[m[32m- Future Invoice and MatchReview document hooks must call `assertSameTenant`[m
+[32m+[m[32m  on creation and when the relevant references change. Query updates, bulk[m
+[32m+[m[32m  operations, and direct database access can bypass document hooks. Enforce[m
+[32m+[m[32m  equivalent reference and financial checks on those paths. Query validators[m
+[32m+[m[32m  alone do not run document validation hooks.[m
+[32m+[m[32m- Derive tenant context from authenticated, verified membership. Scope all[m
+[32m+[m[32m  tenant-owned queries by `tenantId`, including reads by ID, mutations, and[m
+[32m+[m[32m  the initial aggregation match. Treat out-of-tenant references like missing[m
+[32m+[m[32m  records. Model-level immutability 

@@ -1,0 +1,25 @@
+ client/.env.example                         |    2 [32m+[m
+ client/index.html                           |    4 [32m+[m[31m-[m
+ client/src/App.css                          |  184 [31m----[m
+ client/src/App.jsx                          |  153 [32m+[m[31m---[m
+ client/src/api/axios.js                     |    8 [32m+[m
+ client/src/api/health.js                    |   19 [32m+[m
+ client/src/components/AppLayout.jsx         |   19 [32m+[m
+ client/src/components/ErrorState.jsx        |    3 [32m+[m
+ client/src/components/LoadingState.jsx      |    8 [32m+[m
+ client/src/components/Navbar.jsx            |   20 [32m+[m
+ client/src/components/Sidebar.jsx           |   27 [32m+[m
+ client/src/components/StatusBadge.jsx       |    3 [32m+[m
+ client/src/components/SystemHealth.jsx      |   90 [32m++[m
+ client/src/index.css                        |  223 [32m++++[m[31m-[m
+ client/src/pages/Dashboard.jsx              |   15 [32m+[m
+ client/src/pages/PlaceholderPage.jsx        |   12 [32m+[m
+ docs/api-contracts.md                       |   34 [32m+[m
+ server/package-lock.json                    | 1303 [32m++++++++++++++++++++++++++[m[31m-[m
+ server/package.json                         |    9 [32m+[m[31m-[m
+ server/src/app.js                           |   17 [32m+[m[31m-[m
+ server/src/controllers/health.controller.js |   23 [32m+[m
+ server/src/middleware/errorHandler.js       |   19 [32m+[m
+ server/src/routes/health.routes.js          |    8 [32m+[m
+ server/tests/health.test.js                 |   97 [32m++[m
+ 24 files changed, 1984 insertions(+), 316 deletions(-)

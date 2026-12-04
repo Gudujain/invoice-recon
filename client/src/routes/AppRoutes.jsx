@@ -1,0 +1,42 @@
+import { createBrowserRouter, Navigate } from 'react-router-dom'
+import AppLayout from '../components/AppLayout.jsx'
+import Dashboard from '../pages/Dashboard.jsx'
+import ForbiddenPage from '../pages/ForbiddenPage.jsx'
+import NotFoundPage from '../pages/NotFoundPage.jsx'
+import PlaceholderPage from '../pages/PlaceholderPage.jsx'
+import TeamPage from '../pages/TeamPage.jsx'
+import LoginPage from '../pages/auth/LoginPage.jsx'
+import RegisterPage from '../pages/auth/RegisterPage.jsx'
+import SelectTenantPage from '../pages/auth/SelectTenantPage.jsx'
+
+const pages = [
+  { path: '/dashboard', title: 'Dashboard', icon: '▦', group: 'Workspace' },
+  { path: '/customers', title: 'Customers', icon: '♙', group: 'Workspace' },
+  { path: '/invoices', title: 'Invoices', icon: '▤', group: 'Workspace' },
+  { path: '/transactions', title: 'Transactions', icon: '⇄', group: 'Workspace' },
+  { path: '/reconciliation', title: 'Reconciliation', icon: '⊞', group: 'Workspace' },
+  { path: '/reports', title: 'Reports', icon: '▥', group: 'Workspace' },
+  { path: '/audit-logs', title: 'Audit Logs', icon: '≡', group: 'Administration' },
+  { path: '/settings', title: 'Settings', icon: '⚙', group: 'Administration' },
+  { path: '/login', title: 'Login', icon: '↪', group: 'Administration' },
+]
+
+export const router = createBrowserRouter([
+  { path: '/', element: <Navigate to="/dashboard" replace /> },
+  { path: '/register', element: <RegisterPage /> },
+  { path: '/login', element: <LoginPage /> },
+  { path: '/select-tenant', element: <SelectTenantPage /> },
+  {
+    element: <AppLayout pages={pages} />,
+    children: [
+      ...pages.filter(({ path }) => path !== '/login').map(({ path, title, icon }) => ({
+        path,
+        handle: { title },
+        element: path === '/dashboard' ? <Dashboard /> : <PlaceholderPage title={title} icon={icon} />,
+      })),
+      { path: '/team', handle: { title: 'Team' }, element: <TeamPage /> },
+      { path: '/forbidden', handle: { title: 'Access denied' }, element: <ForbiddenPage /> },
+      { path: '*', handle: { title: 'Page not found' }, element: <NotFoundPage /> },
+    ],
+  },
+])
