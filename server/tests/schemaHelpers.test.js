@@ -16,7 +16,7 @@ async function validateAmount(value, extra) {
 
 test("exports the exact schema enum contract", () => {
   expect(constants).toEqual({
-    MEMBER_ROLES: ["admin", "accountant"],
+    MEMBER_ROLES: ["owner", "admin", "accountant"],
     MEMBER_STATUSES: ["active", "invited", "suspended"],
     USER_STATUSES: ["active", "disabled"],
     TENANT_STATUSES: ["active", "suspended"],
