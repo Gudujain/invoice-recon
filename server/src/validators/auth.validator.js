@@ -1,0 +1,15 @@
+const { z } = require("zod");
+
+const registerSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().toLowerCase().email(),
+  password: z.string()
+    .min(8)
+    .refine(
+      (value) => Buffer.byteLength(value, "utf8") <= 72,
+      "Password must not exceed 72 bytes."
+    ),
+  businessName: z.string().trim().min(2).max(100)
+});
+
+module.exports = { registerSchema };
