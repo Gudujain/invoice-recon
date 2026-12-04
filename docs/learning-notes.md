@@ -163,20 +163,40 @@ renders. HTTP 400 displays the response message and applies each recognized
 `{ field, message }` error to its input. HTTP 409 displays the duplicate-email
 message. Network and unexpected failures show retry feedback.
 
-The backend uses bcryptjs with cost 12. A MongoDB transaction creates one
+The backend calls `bcrypt.hash(password, 12)` in `server/src/utils/password.js`.
+The original Day 3 plan specified cost 10. The merged implementation
+hardcodes cost 12, with no environment override. The live verification
+checkpoint did not change that setting. A MongoDB transaction creates one
 User, one Tenant, and one active TenantMember with role `owner`, then sets the
 user's default tenant. The HTTP 201 response contains the registration message
 and a public `data.user` projection. The form navigates to `/login` and passes
 only the success message in router state. The login page displays that
 message. Registration creates no browser session and stores no password.
 
-### Live registration verification after approval
+### Live registration verification checkpoint
 
-1. Confirm Member 2's backend is configured for the assigned
-   `invoice_recon_b_dev` database and a MongoDB deployment that supports
-   transactions. Keep credentials in the local configuration and keep seeding
-   disabled. Configure the client base URL as `http://localhost:5000/api` and
-   match the backend's allowed client origin to the frontend URL.
+On 4 December 2026, fetched `origin/main` at `e533205` and confirmed both
+registration PRs were merged, server PR #6 and client PR #8. The worktree
+had the same source tree as that revision. All 179 backend tests across
+13 files, frontend lint, and production build passed.
+
+Live testing was approved, but the worktree had neither `server/.env`
+nor a process-level `MONGO_URI`. The database name could not be verified.
+The application servers were not launched. HTTP 201, HTTP 409, real
+validation and redirect behavior, database record counts, and hash storage
+remain unverified in a live session.
+
+### Safe local live test
+
+1. Use a local checkout with the existing development configuration and a
+   MongoDB deployment that supports transactions. From its `server`
+   directory, run the PowerShell preflight below. It checks the URI's
+   database path and then the actual Mongoose connection name, without
+   opening the HTTP listener or creating indexes or collections. Continue
+   only if it prints the verified database name. Use the same server
+   configuration and process environment for startup. Configure the client
+   base URL as `http://localhost:5000/api` and match the backend's allowed
+   client origin to the frontend URL.
 2. Start the backend with `npm --prefix server run dev` and the frontend with
    `npm --prefix client run dev`. Visit `/register` using an unused synthetic
    email and a unique synthetic workspace name.
@@ -191,3 +211,92 @@ message. Registration creates no browser session and stores no password.
 5. Resubmit the same email, expect HTTP 409, and verify the record counts stay
    unchanged. The browser tests with intercepted responses and local backend
    regression suite do not verify these database writes.
+6. Verify that API responses contain neither `password` nor `passwordHash`.
+   Submit invalid details in the browser and verify that the form shows
+   validation feedback and stays on registration. Use the local API with
+   a synthetic invalid body to confirm HTTP 400 and field errors when a
+   browser validation rule prevents the request from being sent.
+
+```powershell
+@'
+require("dotenv").config({ path: ".env", quiet: true });
+const mongoose = require("mongoose");
+
+async function preflight() {
+  const expected = "invoice_recon_b_dev";
+  const uri = process.env.MONGO_URI;
+  const path = uri?.match(/^mongodb(?:\+srv)?:\/\/[^/?#]+\/([^/?#]+)(?:[?#]|$)/)?.[1];
+  if (path !== expected) throw new Error("Missing or unexpected database path");
+  try {
+    await mongoose.connect(uri, {
+      autoCreate: false,
+      autoIndex: false,
+      serverSelectionTimeoutMS: 5000
+    });
+    if (mongoose.connection.name !== expected) throw new Error("Wrong database");
+  } finally {
+    await mongoose.disconnect();
+  }
+  console.log("Verified database:", expected);
+}
+
+preflight().catch(() => {
+  console.error("Database preflight failed. Stop before starting the app.");
+  process.exitCode = 1;
+});
+'@ | node -
+```
+
+### Registration follow-up
+
+Member 2 later confirmed that registration worked manually from the Desktop
+checkout configured for `invoice_recon_b_dev`. This is user-reported. The
+Codex worktree did not execute the live test or independently inspect the
+database records.
+
+## Day 3 Module 2 login and authentication
+
+Login validates the request body before the service queries MongoDB. The
+service explicitly selects the normally hidden password hash and compares
+the supplied password with bcryptjs. The account must still be active.
+Missing users, wrong passwords, and disabled accounts get the same HTTP 401
+body. That equalizes response text, while unknown-account timing can still
+differ because that path skips bcrypt. The existing registration hash cost
+remains 12.
+
+The service queries active memberships and populates only active tenants.
+A suspended or missing tenant produces a null reference and is left out of
+the returned workspace list. A login with no workspaces still works. The
+public response contains no password or hash.
+
+A JWT has an algorithm header, readable claims, and a signature. An
+identity JWT has `userId`, `iat`, and `exp`. The utility pins HS256
+in both directions, validates claim shape, and issues tokens for one day.
+Configure a randomly generated `JWT_SECRET` of at least 32 bytes and set
+`JWT_EXPIRES_IN=1d` or omit it to use the same one-day default. Other
+expiry settings fail safely. Keep JWTs and the signing key out of logs.
+
+For a protected request, the client sends `Authorization: Bearer <token>`.
+Express verifies the token, loads the user again, and attaches a public
+user plus token context. Missing, expired, modified, or otherwise invalid
+tokens and inactive users get HTTP 401. Database and configuration failures
+follow centralized error handling. Workspace claims are informational.
+Workspace permission checks belong to the next module.
+
+`GET /api/auth/me` returns the user with null tenant and role. A JWT
+identifies the caller even if their account has several possible workspaces.
+`POST /api/auth/logout` acknowledges logout. An active token can still be
+used until expiry. The browser must clear its own session. If Member 1 uses
+localStorage, scripts running on the app origin can read that token.
+
+Member 1's `useAuth`, AuthProvider, token storage, Axios interceptors, and
+session restoration were absent on the tested revision. The Login page
+still displays the registration confirmation. After the hook is merged,
+wire the login form to `login(email, password)`, display readable errors,
+and navigate to `/dashboard` after success. Browser login, refresh, and
+logout remain to be tested against an approved database.
+
+The baseline passed 179 tests. The final suite passed 207 tests in 15 files,
+28 new across JWT and HTTP authentication tests. Supertest used local
+sockets, mocked database operations, and real JWT and bcrypt code.
+Frontend lint and production build passed. No Atlas session was started.

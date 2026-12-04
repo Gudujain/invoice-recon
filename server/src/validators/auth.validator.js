@@ -12,4 +12,14 @@ const registerSchema = z.object({
   businessName: z.string().trim().min(2).max(100)
 });
 
-module.exports = { registerSchema };
+const loginSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  password: z.string()
+    .min(1)
+    .refine(
+      (value) => Buffer.byteLength(value, "utf8") <= 72,
+      "Password must not exceed 72 bytes."
+    )
+});
+
+module.exports = { registerSchema, loginSchema };
