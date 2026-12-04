@@ -142,3 +142,52 @@ disables automatic collection and index creation for that connection, checks
 the configured and actual database names, and then explicitly calls
 `createIndexes()` on registered models. `Model.init()` alone cannot be used
 to build the indexes when automatic indexing is disabled.
+
+## Day 3 Module 1 registration
+
+`RegisterPage` uses controlled inputs. Each input receives its current value
+and an `onChange` handler that updates React state. `FormInput` associates
+labels and field errors with their inputs. `Alert` announces request failures
+and the registration confirmation.
+
+The form trims both names and trims and lowercases the email. Each name must
+be 2–100 characters. The form mirrors the backend's Zod email format and checks
+for a password of at least eight characters and at most 72 UTF-8 bytes. It
+compares the confirmation locally and preserves the original password. Express
+validates the request again before the service runs.
+
+`authService.register` posts `{ name, email, password, businessName }` to
+`/auth/register` using the shared Axios instance. Its base URL already includes
+`/api`. A submission ref blocks repeated submits before the disabled form
+renders. HTTP 400 displays the response message and applies each recognized
+`{ field, message }` error to its input. HTTP 409 displays the duplicate-email
+message. Network and unexpected failures show retry feedback.
+
+The backend uses bcryptjs with cost 12. A MongoDB transaction creates one
+User, one Tenant, and one active TenantMember with role `owner`, then sets the
+user's default tenant. The HTTP 201 response contains the registration message
+and a public `data.user` projection. The form navigates to `/login` and passes
+only the success message in router state. The login page displays that
+message. Registration creates no browser session and stores no password.
+
+### Live registration verification after approval
+
+1. Confirm Member 2's backend is configured for the assigned
+   `invoice_recon_b_dev` database and a MongoDB deployment that supports
+   transactions. Keep credentials in the local configuration and keep seeding
+   disabled. Configure the client base URL as `http://localhost:5000/api` and
+   match the backend's allowed client origin to the frontend URL.
+2. Start the backend with `npm --prefix server run dev` and the frontend with
+   `npm --prefix client run dev`. Visit `/register` using an unused synthetic
+   email and a unique synthetic workspace name.
+3. In the browser Network panel, verify HTTP 201 and confirm the response
+   includes `data.user.role` equal to `owner`. Confirm `/login` displays
+   `Registration successful.` and that no session token has been created.
+4. In the assigned database, verify exactly one matching User, one Tenant
+   referenced by `User.defaultTenantId`, and one active owner membership
+   linking those IDs. Verify the stored password field holds a bcrypt digest
+   with cost 12 and that no plaintext password field is present. Keep digest
+   values and passwords out of screenshots and logs.
+5. Resubmit the same email, expect HTTP 409, and verify the record counts stay
+   unchanged. The browser tests with intercepted responses and local backend
+   regression suite do not verify these database writes.
