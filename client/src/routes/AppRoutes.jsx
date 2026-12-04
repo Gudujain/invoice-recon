@@ -8,6 +8,7 @@ import TeamPage from '../pages/TeamPage.jsx'
 import LoginPage from '../pages/auth/LoginPage.jsx'
 import RegisterPage from '../pages/auth/RegisterPage.jsx'
 import SelectTenantPage from '../pages/auth/SelectTenantPage.jsx'
+import ProtectedRoute from './ProtectedRoute.jsx'
 
 const pages = [
   { path: '/dashboard', title: 'Dashboard', icon: '▦', group: 'Workspace' },
@@ -25,18 +26,26 @@ export const router = createBrowserRouter([
   { path: '/', element: <Navigate to="/dashboard" replace /> },
   { path: '/register', element: <RegisterPage /> },
   { path: '/login', element: <LoginPage /> },
-  { path: '/select-tenant', element: <SelectTenantPage /> },
+
   {
-    element: <AppLayout pages={pages} />,
+    element: <ProtectedRoute />,
     children: [
-      ...pages.filter(({ path }) => path !== '/login').map(({ path, title, icon }) => ({
-        path,
-        handle: { title },
-        element: path === '/dashboard' ? <Dashboard /> : <PlaceholderPage title={title} icon={icon} />,
-      })),
-      { path: '/team', handle: { title: 'Team' }, element: <TeamPage /> },
-      { path: '/forbidden', handle: { title: 'Access denied' }, element: <ForbiddenPage /> },
-      { path: '*', handle: { title: 'Page not found' }, element: <NotFoundPage /> },
+      { path: '/select-tenant', element: <SelectTenantPage /> },
+      {
+        element: <AppLayout pages={pages} />,
+        children: [
+          ...pages.filter(({ path }) => path !== '/login').map(({ path, title, icon }) => ({
+            path,
+            handle: { title },
+            element: path === '/dashboard'
+              ? <Dashboard />
+              : <PlaceholderPage title={title} icon={icon} />,
+          })),
+          { path: '/team', handle: { title: 'Team' }, element: <TeamPage /> },
+          { path: '/forbidden', handle: { title: 'Access denied' }, element: <ForbiddenPage /> },
+          { path: '*', handle: { title: 'Page not found' }, element: <NotFoundPage /> },
+        ],
+      },
     ],
   },
 ])
