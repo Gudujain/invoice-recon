@@ -8,3 +8,26 @@ export async function register({ name, email, password, businessName }) {
 
   return { message: data.message, user: data.data.user }
 }
+
+
+export async function login({ email, password }) {
+  const { data, status } = await api.post('/auth/login', {
+    email,
+    password,
+  })
+
+  if (
+    status !== 200 ||
+    data?.success !== true ||
+    !data.data?.token ||
+    !data.data?.user
+  ) {
+    throw new Error('Login response was unexpected.')
+  }
+
+  return {
+    token: data.data.token,
+    user: data.data.user,
+    tenants: data.data.tenants,
+  }
+}
