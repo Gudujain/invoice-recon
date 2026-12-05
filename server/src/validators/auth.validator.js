@@ -22,4 +22,11 @@ const loginSchema = z.object({
     )
 });
 
-module.exports = { registerSchema, loginSchema };
+const selectTenantSchema = z.object({
+  tenantId: z.string().regex(
+    /^[a-fA-F0-9]{24}$/,
+    "Invalid tenant ID."
+  )
+});
+
+module.exports = { registerSchema, loginSchema, selectTenantSchema };

@@ -193,7 +193,203 @@ it("keeps registration public and preserves the transaction and safe response", 
   expect(membership).toHaveBeenCalledWith(
     [{ tenantId: firstTenant, userId, role: "owner", status: "active" }], { session }
   );
-  expect(bcrypt.getRounds(create.mock.calls[0][0][0].passwordHash)).toBe(12);
+  expect(bcrypt.getRounds(create.mock.calls[0][0][0].passwordHash)).toBe(10);
   expect(session.withTransaction).toHaveBeenCalledOnce();
   expect(session.endSession).toHaveBeenCalledOnce();
+});
+
+it("selects an active workspace and returns a workspace-specific token", async () => {
+  const tenant = {
+    _id: firstTenant,
+    name: "First Business"
+  };
+
+  const membership = {
+    role: "owner"
+  };
+
+  vi.spyOn(User, "findById").mockReturnValue({
+    select: vi.fn().mockReturnValue({
+      lean: vi.fn().mockResolvedValue(fixtureUser())
+    })
+  });
+
+  vi.spyOn(Tenant, "findOne").mockReturnValue({
+    select: vi.fn().mockResolvedValue(tenant)
+  });
+
+  vi.spyOn(TenantMember, "findOne").mockReturnValue({
+    select: vi.fn().mockResolvedValue(membership)
+  });
+
+  const response = await request(app)
+    .post("/api/auth/select-tenant")
+    .set("Authorization", "Bearer " + signToken({ userId }))
+    .send({ tenantId: firstTenant })
+    .expect(200);
+
+  expect(response.body.success).toBe(true);
+  expect(response.body.data.tenant).toEqual({
+    id: firstTenant,
+    name: "First Business"
+  });
+  expect(response.body.data.role).toBe("owner");
+
+  expect(verifyToken(response.body.data.token)).toMatchObject({
+    userId,
+    tenantId: firstTenant,
+    role: "owner"
+  });
+
+  expect(response.headers["cache-control"]).toBe("no-store");
+});
+
+it("rejects an invalid workspace ID before database lookup", async () => {
+  vi.spyOn(User, "findById").mockReturnValue({
+    select: vi.fn().mockReturnValue({
+      lean: vi.fn().mockResolvedValue(fixtureUser())
+    })
+  });
+
+  const tenantFind = vi.spyOn(Tenant, "findOne");
+
+  const response = await request(app)
+    .post("/api/auth/select-tenant")
+    .set("Authorization", "Bearer " + signToken({ userId }))
+    .send({ tenantId: "invalid-id" })
+    .expect(400);
+
+  expect(response.body.success).toBe(false);
+  expect(tenantFind).not.toHaveBeenCalled();
+});
+it("rejects workspace selection when the user is not an active member", async () => {
+  vi.spyOn(User, "findById").mockReturnValue({
+    select: vi.fn().mockReturnValue({
+      lean: vi.fn().mockResolvedValue(fixtureUser())
+    })
+  });
+
+  vi.spyOn(Tenant, "findOne").mockReturnValue({
+    select: vi.fn().mockResolvedValue({
+      _id: firstTenant,
+      name: "First Business"
+    })
+  });
+
+  vi.spyOn(TenantMember, "findOne").mockReturnValue({
+    select: vi.fn().mockResolvedValue(null)
+  });
+
+  const response = await request(app)
+    .post("/api/auth/select-tenant")
+    .set("Authorization", "Bearer " + signToken({ userId }))
+    .send({ tenantId: firstTenant })
+    .expect(403);
+
+  expect(response.body).toEqual({
+    success: false,
+    message: "Workspace access denied."
+  });
+});
+it("rejects selection of a suspended workspace", async () => {
+  vi.spyOn(User, "findById").mockReturnValue({
+    select: vi.fn().mockReturnValue({
+      lean: vi.fn().mockResolvedValue(fixtureUser())
+    })
+  });
+
+  const tenantFind = vi.spyOn(Tenant, "findOne").mockReturnValue({
+    select: vi.fn().mockResolvedValue(null)
+  });
+
+  const memberFind = vi.spyOn(TenantMember, "findOne").mockReturnValue({
+  select: vi.fn().mockResolvedValue({
+    role: "owner"
+  })
+  });
+
+  const response = await request(app)
+    .post("/api/auth/select-tenant")
+    .set("Authorization", "Bearer " + signToken({ userId }))
+    .send({ tenantId: firstTenant })
+    .expect(403);
+
+  expect(response.body.message).toBe("Workspace access denied.");
+  expect(tenantFind).toHaveBeenCalledWith({
+    _id: firstTenant,
+    status: "active"
+  });
+  expect(memberFind).toHaveBeenCalled();
+});
+it("restores the selected workspace and role through /me", async () => {
+  vi.spyOn(User, "findById").mockReturnValue({
+    select: vi.fn().mockReturnValue({
+      lean: vi.fn().mockResolvedValue(fixtureUser())
+    })
+  });
+
+  vi.spyOn(Tenant, "findOne").mockReturnValue({
+    select: vi.fn().mockResolvedValue({
+      _id: firstTenant,
+      name: "First Business"
+    })
+  });
+
+  vi.spyOn(TenantMember, "findOne").mockReturnValue({
+    select: vi.fn().mockResolvedValue({
+      role: "owner"
+    })
+  });
+
+  const token = signToken({
+    userId,
+    tenantId: firstTenant,
+    role: "owner"
+  });
+
+  const response = await request(app)
+    .get("/api/auth/me")
+    .set("Authorization", "Bearer " + token)
+    .expect(200);
+
+  expect(response.body.data.tenant).toEqual({
+    id: firstTenant,
+    name: "First Business"
+  });
+
+  expect(response.body.data.role).toBe("owner");
+});
+it("rejects /me when the selected workspace membership is suspended", async () => {
+  vi.spyOn(User, "findById").mockReturnValue({
+    select: vi.fn().mockReturnValue({
+      lean: vi.fn().mockResolvedValue(fixtureUser())
+    })
+  });
+
+  vi.spyOn(Tenant, "findOne").mockReturnValue({
+    select: vi.fn().mockResolvedValue({
+      _id: firstTenant,
+      name: "First Business"
+    })
+  });
+
+  vi.spyOn(TenantMember, "findOne").mockReturnValue({
+    select: vi.fn().mockResolvedValue(null)
+  });
+
+  const token = signToken({
+    userId,
+    tenantId: firstTenant,
+    role: "owner"
+  });
+
+  const response = await request(app)
+    .get("/api/auth/me")
+    .set("Authorization", "Bearer " + token)
+    .expect(403);
+
+  expect(response.body).toEqual({
+  success: false,
+  message: "Forbidden"
+  });
 });

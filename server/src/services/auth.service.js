@@ -124,8 +124,38 @@ async function loginUser({ email, password }) {
   return { token, user: identity, tenants };
 }
 
-function getMe(user) {
-  return { user, tenant: null, role: null };
+async function getMe(user, auth) {
+  if (!auth?.tenantId || !auth?.role) {
+    return { user, tenant: null, role: null };
+  }
+
+  const [tenant, membership] = await Promise.all([
+    Tenant.findOne({
+      _id: auth.tenantId,
+      status: "active"
+    }).select("name"),
+
+    TenantMember.findOne({
+      tenantId: auth.tenantId,
+      userId: auth.userId,
+      status: "active"
+    }).select("role")
+  ]);
+
+  if (!tenant || !membership || membership.role !== auth.role) {
+    const error = new Error("Workspace access denied.");
+    error.status = 403;
+    throw error;
+  }
+
+  return {
+    user,
+    tenant: {
+      id: tenant._id.toString(),
+      name: tenant.name
+    },
+    role: membership.role
+  };
 }
 
 module.exports = {
