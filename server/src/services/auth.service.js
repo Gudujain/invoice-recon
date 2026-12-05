@@ -5,6 +5,7 @@ const TenantMember = require("../models/TenantMember");
 const { hashPassword, comparePassword } = require("../utils/password");
 
 const { signToken } = require("../utils/jwt");
+const { getUserTenants, getMembership, TenantAccessError } = require("./tenant.service");
 
 class RegistrationError extends Error {
   constructor(message, status) {
@@ -109,52 +110,31 @@ async function loginUser({ email, password }) {
     return null;
   }
 
-  const memberships = await TenantMember.find({ userId: user._id, status: "active" })
-    .select("tenantId role")
-    .populate({ path: "tenantId", match: { status: "active" }, select: "name" })
-    .lean();
-
-  const tenants = memberships.filter(({ tenantId }) => tenantId).map(({ tenantId, role }) => ({
-    tenantId: tenantId._id.toString(),
-    name: tenantId.name,
-    role
-  }));
+  const tenants = await getUserTenants(user._id);
   const identity = publicUser(user);
   const token = signToken({ userId: identity.id });
   return { token, user: identity, tenants };
 }
 
+
+
 async function getMe(user, auth) {
-  if (!auth?.tenantId || !auth?.role) {
+  if (!auth?.tenantId) {
     return { user, tenant: null, role: null };
   }
 
-  const [tenant, membership] = await Promise.all([
-    Tenant.findOne({
-      _id: auth.tenantId,
-      status: "active"
-    }).select("name"),
+  const membership = await getMembership(
+    auth.userId,
+    auth.tenantId
+  );
 
-    TenantMember.findOne({
-      tenantId: auth.tenantId,
-      userId: auth.userId,
-      status: "active"
-    }).select("role")
-  ]);
-
-  if (!tenant || !membership || membership.role !== auth.role) {
-    const error = new Error("Workspace access denied.");
-    error.status = 403;
-    throw error;
+  if (!membership) {
+    throw new TenantAccessError();
   }
 
   return {
     user,
-    tenant: {
-      id: tenant._id.toString(),
-      name: tenant.name
-    },
-    role: membership.role
+    ...membership
   };
 }
 

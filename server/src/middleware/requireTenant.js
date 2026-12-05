@@ -1,40 +1,36 @@
 
-const Tenant = require("../models/Tenant");
-const TenantMember = require("../models/TenantMember");
+const {
+  getMembership,
+  TenantAccessError
+} = require("../services/tenant.service");
 
 const requireTenant = (allowedRoles = []) => {
   return async (req, res, next) => {
     try {
-      const { userId, tenantId, role } = req.auth || {};
+      const { userId, tenantId } = req.auth || {};
 
-      if (!userId || !tenantId || !role) {
+      if (!userId || !tenantId) {
         return res.status(403).json({
           success: false,
-          message: "Workspace selection required."
+          message: "No workspace selected."
         });
       }
 
-      const [tenant, membership] = await Promise.all([
-        Tenant.findOne({
-          _id: tenantId,
-          status: "active"
-        }).select("_id"),
+      const membership = await getMembership(userId, tenantId);
 
-        TenantMember.findOne({
-          tenantId,
-          userId,
-          status: "active"
-        }).select("role")
-      ]);
+      if (!membership) {
+        const error = new TenantAccessError();
 
-      if (!tenant || !membership || membership.role !== role) {
-        return res.status(403).json({
+        return res.status(error.status).json({
           success: false,
-          message: "Workspace access denied."
+          message: error.message
         });
       }
 
-      if (allowedRoles.length > 0 && !allowedRoles.includes(membership.role)) {
+      if (
+        allowedRoles.length > 0 &&
+        !allowedRoles.includes(membership.role)
+      ) {
         return res.status(403).json({
           success: false,
           message: "Insufficient workspace permissions."
@@ -42,7 +38,7 @@ const requireTenant = (allowedRoles = []) => {
       }
 
       req.tenant = {
-        id: tenant._id.toString(),
+        ...membership.tenant,
         role: membership.role
       };
 

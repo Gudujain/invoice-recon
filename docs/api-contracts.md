@@ -89,3 +89,107 @@ navigate to `/dashboard` once this promise resolves. The shared interceptor
 adds the Bearer header and should preserve login-specific 401 feedback.
 Module 3 will add `selectTenant(tenantId)`. Future workspace tokens may
 include `tenantId` and `role`; those claims do not grant authorization.
+
+## Module 3 workspace sessions
+
+Protected calls require `Authorization: Bearer <token>`. Identity tokens
+can list or select workspaces. Workspace tokens can also switch directly
+to another authorized workspace.
+
+### GET /api/auth/tenants
+
+No body. Success returns:
+
+```json
+{
+  "success": true,
+  "message": "Workspaces retrieved.",
+  "data": {
+    "tenants": [
+      { "tenantId": "507f1f77bcf86cd799439012", "name": "Demo Traders", "role": "owner" }
+    ]
+  }
+}
+```
+
+Only active memberships in active tenants are listed. When there are none,
+`tenants` is an empty array.
+
+### POST /api/auth/select-tenant
+
+Send `{ "tenantId": "507f1f77bcf86cd799439012" }` as JSON. The ID must be
+a 24-character hexadecimal string. The request must have only this field.
+
+```json
+{
+  "success": true,
+  "message": "Workspace selected.",
+  "data": {
+    "token": "<workspace JWT>",
+    "tenant": { "id": "507f1f77bcf86cd799439012", "name": "Demo Traders" },
+    "role": "owner"
+  }
+}
+```
+
+Invalid input produces HTTP 400 with `message: "Invalid workspace selection."`
+and `errors: [{ field, message }]`. Missing, suspended, invited or revoked
+membership and unavailable tenants produce HTTP 403 with
+`message: "You do not have access to this workspace."`.
+
+### GET /api/tenants/current
+
+No body. A workspace token returns:
+
+```json
+{
+  "success": true,
+  "message": "Current workspace retrieved.",
+  "data": {
+    "tenant": { "id": "507f1f77bcf86cd799439012", "name": "Demo Traders" },
+    "role": "owner"
+  }
+}
+```
+
+The server verifies the tenant from the token against the database and
+returns the current membership role. An identity token produces HTTP 403
+with `message: "No workspace selected."`. A stale workspace membership
+produces the same access-denied response as selection.
+
+### GET /api/auth/me
+
+The existing identity response keeps `data: { user, tenant: null, role: null }`.
+With a workspace token, `data.tenant` is `{ id, name }` and `data.role` is the
+current database role. Missing or inactive workspace access produces HTTP
+403. The public user projection is unchanged. Missing, expired or invalid
+authentication returns HTTP 401 on all these protected endpoints. Unexpected
+failures return HTTP 500 through the existing error handler. Error envelopes
+use `success: false` and `message`.
+
+### Frontend session handling
+
+- After login, keep the identity token for an empty list and show the empty
+  state. Automatically select the single available workspace or show a
+  picker if several are available.
+- On successful selection or switch, replace the stored token with
+  `data.token`, set the returned workspace and role, and clear or invalidate
+  previous workspace data and in-flight requests. Keep the previous
+  session if selection fails.
+- On refresh, call `/me` before restoring the authenticated screen. Use the
+  returned tenant and role. Refresh the workspace list when needed. For
+  HTTP 401 or an access-denied 403 from `/me`, clear the rejected session and
+  return to login. A 403 from a switch is handled on the picker instead.
+- Switching does not revoke the old token. Each workspace request still
+  verifies current database access. Logout remains stateless.
+
+### Demo auth seed
+
+Run `npm --prefix server run seed:auth` only after approval and with a
+verified, assigned development database. The existing guard requires
+`ALLOW_SEED=true`, checks the configured and connected database names, and
+blocks production. Use a deployment that supports MongoDB transactions.
+The script creates two demo tenants, five synthetic accounts and five
+memberships. It keeps matching fixtures, rejects collisions, and reports a
+failure without printing credentials or driver diagnostics. Demo Traders
+has four members. Second Company has one. The lonely account has none.
