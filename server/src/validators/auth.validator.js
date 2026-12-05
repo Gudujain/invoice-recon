@@ -22,4 +22,8 @@ const loginSchema = z.object({
     )
 });
 
-module.exports = { registerSchema, loginSchema };
+const selectTenantSchema = z.strictObject({
+  tenantId: z.string().regex(/^[a-f0-9]{24}$/i, "Enter a valid workspace ID.")
+});
+
+module.exports = { registerSchema, loginSchema, selectTenantSchema };

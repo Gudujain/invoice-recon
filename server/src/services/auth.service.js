@@ -5,6 +5,7 @@ const TenantMember = require("../models/TenantMember");
 const { hashPassword, comparePassword } = require("../utils/password");
 
 const { signToken } = require("../utils/jwt");
+const { getUserTenants, getMembership, TenantAccessError } = require("./tenant.service");
 
 class RegistrationError extends Error {
   constructor(message, status) {
@@ -109,23 +110,19 @@ async function loginUser({ email, password }) {
     return null;
   }
 
-  const memberships = await TenantMember.find({ userId: user._id, status: "active" })
-    .select("tenantId role")
-    .populate({ path: "tenantId", match: { status: "active" }, select: "name" })
-    .lean();
-
-  const tenants = memberships.filter(({ tenantId }) => tenantId).map(({ tenantId, role }) => ({
-    tenantId: tenantId._id.toString(),
-    name: tenantId.name,
-    role
-  }));
+  const tenants = await getUserTenants(user._id);
   const identity = publicUser(user);
   const token = signToken({ userId: identity.id });
   return { token, user: identity, tenants };
 }
 
-function getMe(user) {
-  return { user, tenant: null, role: null };
+async function getMe(user, auth) {
+  if (!auth.tenantId) return { user, tenant: null, role: null };
+
+  const membership = await getMembership(auth.userId, auth.tenantId);
+  if (!membership) throw new TenantAccessError();
+
+  return { user, ...membership };
 }
 
 module.exports = {

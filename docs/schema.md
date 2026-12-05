@@ -69,14 +69,14 @@ Index
 
 - `{ email: 1 }` — globally unique.
 
-## TenantMember (planned, Member 1)
+## TenantMember (implemented)
 
 Joins a user to a tenant and stores their role for that tenant.
-Collection `tenant_members`. Tenant-owned.
+Collection `tenantmembers`. Tenant-owned.
 
 - `tenantId` — required immutable ObjectId, ref `Tenant`.
 - `userId` — required ObjectId, ref `User`.
-- `role` — required String, default `accountant`, `MEMBER_ROLES` (`admin`, `accountant`).
+- `role` — required String, default `accountant`, `MEMBER_ROLES` (`owner`, `admin`, `accountant`).
 - `status` — required String, default `active`, `MEMBER_STATUSES` (`active`, `invited`, `suspended`).
 - `invitedByUserId` — optional ObjectId, ref `User`.
 - `joinedAt` — optional Date, default `Date.now`.
