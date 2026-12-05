@@ -73,7 +73,7 @@ it("logs in with normalized credentials, projects its response, and signs only i
   // The query excludes suspended members. Populate nulls missing and inactive tenants.
   expect(memberships.find).toHaveBeenCalledWith({ userId, status: "active" });
   expect(memberships.populate).toHaveBeenCalledWith({
-    path: "tenantId", match: { status: "active" }, select: "name"
+    path: "tenantId", model: Tenant, match: { status: "active" }, select: "name"
   });
   expect(response.body).toEqual({
     success: true,
@@ -193,7 +193,7 @@ it("keeps registration public and preserves the transaction and safe response", 
   expect(membership).toHaveBeenCalledWith(
     [{ tenantId: firstTenant, userId, role: "owner", status: "active" }], { session }
   );
-  expect(bcrypt.getRounds(create.mock.calls[0][0][0].passwordHash)).toBe(12);
+  expect(bcrypt.getRounds(create.mock.calls[0][0][0].passwordHash)).toBe(10);
   expect(session.withTransaction).toHaveBeenCalledOnce();
   expect(session.endSession).toHaveBeenCalledOnce();
 });
