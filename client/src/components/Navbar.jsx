@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 
 export default function Navbar({ title, menuOpen, onMenuToggle }) {
-  const { tenant, tenants, selectTenant } = useAuth()
+  const { tenant, tenants, selectTenant, role } = useAuth()
   const navigate = useNavigate()
 
   const [dropdownOpen, setDropdownOpen] = useState(false)
@@ -137,6 +137,11 @@ export default function Navbar({ title, menuOpen, onMenuToggle }) {
 
         <span aria-hidden="true">/</span>
         <strong>{title}</strong>
+        {role && (
+         <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold capitalize text-blue-700">
+        {role}
+        </span>
+        )}
       </div>
     </header>
   )
