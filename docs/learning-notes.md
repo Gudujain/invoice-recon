@@ -300,3 +300,98 @@ The baseline passed 179 tests. The final suite passed 207 tests in 15 files,
 28 new across JWT and HTTP authentication tests. Supertest used local
 sockets, mocked database operations, and real JWT and bcrypt code.
 Frontend lint and production build passed. No Atlas session was started.
+
+## Day 3 Module 4 — Team members and RBAC
+
+Authentication establishes identity. `authenticate` verifies the Bearer JWT,
+loads the user, and rejects inactive accounts with 401. `req.user` contains the
+public user. `req.auth` contains the signed user ID, tenant ID and role claim.
+Authorization decides whether this caller may perform this action. RBAC
+(role-based access control) grants actions by role within a workspace.
+
+```text
+Bearer token
+  -> authenticate        -> active user and signed claims
+  -> requireTenant()     -> active membership + active tenant -> req.tenant
+  -> requireRole(...)    -> owner/admin check on req.tenant.role
+  -> getCurrentMembers   -> query using req.tenant.id -> public roster
+```
+
+`requireRole("owner", "admin")` is a higher-order function. It takes roles and
+returns an Express middleware function. The rest parameter `...allowedRoles`
+collects the role arguments into an array. The returned callback forms a
+closure over that array, so Express can call it for many requests with the
+same route policy. Validation uses the shared membership roles. The
+middleware calls `next()` only when verified tenant context grants access.
+
+The token role records what was true when the token was issued. The current
+membership can change. `requireTenant()` queries it for every request and
+places the database role in `req.tenant`. A caller demoted to accountant
+receives 403 even with an otherwise valid owner token. An invalid or expired
+token receives 401 before the tenant lookup. Unexpected query errors reach
+the centralized error handler and produce a generic 500.
+
+```text
+Verified tenant ID
+  -> TenantMember.find(tenantId, status = active)
+  -> populate userId where User.status = active
+  -> drop empty references
+  -> { id: user._id, name, email, role: membership.role }
+```
+
+The tenant filter keeps each query inside the verified workspace. Mongoose
+`select` limits the fields read and `populate` resolves a reference to a user.
+The active-user match can leave a null reference. Explicit mapping creates
+the four-field response even if a model later gains more fields. For
+example, the user projection includes name and email plus MongoDB's default
+ID. The membership projection includes the user reference and the role.
+
+### End-to-end dry run
+
+1. Register a demo owner to create a user, workspace and owner membership.
+   Log in to obtain an identity token and available workspaces.
+2. Select workspace A through `POST /api/auth/select-tenant`. The client
+   stores the workspace token and updates the selected tenant in `useAuth()`.
+3. Open `/team`. Axios sends the current Bearer token. The route verifies
+   identity, tenant and role in that order. The roster query uses A and the
+   response renders name, email and role.
+4. Switch to workspace B. The changed workspace ID remounts the roster,
+   starts with a loading state and cancels the previous request. The
+   completion handler also checks the abort signal. A delayed response for
+   A cannot replace B's roster.
+5. For a workspace where the caller is an accountant, the server returns
+   403 and the Team page displays `ForbiddenPage`. A frontend route guard
+   can keep users from navigating there, while the API enforces permissions
+   for every request. A resolved empty list shows the empty message.
+
+### Member 1 integration
+
+`TeamPage.jsx` and `ForbiddenPage.jsx` default-export components with no
+required props. The existing `/team` and `/forbidden` routes can keep those
+imports. Team uses the current AuthContext's `user.id` and `tenant.id`
+and handles server 403 in place so the workspace picker remains available.
+Member 1 owns the route guard, role hook, Sidebar, Navbar, Dashboard and
+route integration. Team has no dependency on the planned role hook.
+
+### Interview questions
+
+- Why check the database role after verifying a signed token?
+- What does the role middleware capture in its closure?
+- When does this route return 401, 403 and 500?
+- How do the tenant filter, user projection and output mapping work together?
+- What would happen if a request for A finished after a switch to B?
+- Why must the API still check permissions when a route guard is present?
+
+### Verification
+
+The fetched baseline passed 239 tests in 18 files. The final backend suite
+passed 251 tests in 19 files, with 12 new Module 4 cases. Supertest used
+local sockets, signed synthetic JWTs and mocked Mongoose results. The
+original registration, login and workspace tests still passed.
+
+Frontend lint passed with two existing AuthContext warnings. The production
+build passed. Headless Edge at 375 px used controlled API responses to
+check the populated table, loading and empty states, 403, 500, network
+failure, and switching while the previous workspace request was delayed.
+Live MongoDB query behavior and the combined Member 1 role-aware UI remain
+to be verified. These checks used neither Atlas nor database credentials.

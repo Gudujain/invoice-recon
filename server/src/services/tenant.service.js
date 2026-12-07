@@ -93,9 +93,30 @@ async function selectTenant(userId, tenantId) {
   return { token, tenant, role };
 }
 
+async function listTenantMembers(tenantId) {
+  const memberships = await TenantMember.find({ tenantId, status: "active" })
+    .select("userId role -_id")
+    .populate({
+      path: "userId",
+      match: { status: "active" },
+      select: "name email"
+    })
+    .lean();
+
+  return memberships
+    .filter(({ userId }) => userId)
+    .map(({ userId, role }) => ({
+      id: userId._id.toString(),
+      name: userId.name,
+      email: userId.email,
+      role
+    }));
+}
+
 module.exports = {
   getMembership,
   getUserTenants,
   selectTenant,
-  TenantAccessError
+  TenantAccessError,
+  listTenantMembers
 };
