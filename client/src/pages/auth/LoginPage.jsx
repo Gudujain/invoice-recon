@@ -22,8 +22,12 @@ export default function LoginPage() {
     setSubmitting(true)
 
     try {
-      await login({ email, password })
-      navigate('/dashboard', { replace: true })
+      const result = await login({ email, password })
+
+      navigate(
+        result.needsTenantSelection ? '/select-tenant' : '/dashboard',
+        { replace: true }
+        )
     } catch (err) {
       const response = err.response?.data
       setError(
