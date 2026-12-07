@@ -116,13 +116,26 @@ async function loginUser({ email, password }) {
   return { token, user: identity, tenants };
 }
 
+
+
 async function getMe(user, auth) {
-  if (!auth.tenantId) return { user, tenant: null, role: null };
+  if (!auth?.tenantId) {
+    return { user, tenant: null, role: null };
+  }
 
-  const membership = await getMembership(auth.userId, auth.tenantId);
-  if (!membership) throw new TenantAccessError();
+  const membership = await getMembership(
+    auth.userId,
+    auth.tenantId
+  );
 
-  return { user, ...membership };
+  if (!membership) {
+    throw new TenantAccessError();
+  }
+
+  return {
+    user,
+    ...membership
+  };
 }
 
 module.exports = {

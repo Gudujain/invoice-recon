@@ -1,18 +1,52 @@
-const { getMembership, TenantAccessError } = require("../services/tenant.service");
 
-async function requireTenant(req, res, next) {
-  if (!req.auth?.tenantId) {
-    return res.status(403).json({ success: false, message: "No workspace selected." });
-  }
+const {
+  getMembership,
+  TenantAccessError
+} = require("../services/tenant.service");
 
-  const membership = await getMembership(req.auth.userId, req.auth.tenantId);
-  if (!membership) {
-    const error = new TenantAccessError();
-    return res.status(error.status).json({ success: false, message: error.message });
-  }
+const requireTenant = (allowedRoles = []) => {
+  return async (req, res, next) => {
+    try {
+      const { userId, tenantId } = req.auth || {};
 
-  req.tenant = { ...membership.tenant, role: membership.role };
-  return next();
-}
+      if (!userId || !tenantId) {
+        return res.status(403).json({
+          success: false,
+          message: "No workspace selected."
+        });
+      }
+
+      const membership = await getMembership(userId, tenantId);
+
+      if (!membership) {
+        const error = new TenantAccessError();
+
+        return res.status(error.status).json({
+          success: false,
+          message: error.message
+        });
+      }
+
+      if (
+        allowedRoles.length > 0 &&
+        !allowedRoles.includes(membership.role)
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "Insufficient workspace permissions."
+        });
+      }
+
+      req.tenant = {
+        ...membership.tenant,
+        role: membership.role
+      };
+
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  };
+};
 
 module.exports = requireTenant;

@@ -49,6 +49,15 @@ function stubMemberships(memberships = []) {
   return { find, populate };
 }
 
+function stubSingleMembership(membership) {
+  const lean = vi.fn().mockResolvedValue(membership);
+  const populate = vi.fn().mockReturnValue({ lean });
+  const select = vi.fn().mockReturnValue({ populate });
+  const findOne = vi.spyOn(TenantMember, "findOne").mockReturnValue({ select });
+
+  return { findOne, select, populate, lean };
+}
+
 function stubSessionUser(user) {
   return vi.spyOn(User, "findById").mockReturnValue({
     select: vi.fn().mockReturnValue({ lean: vi.fn().mockResolvedValue(user) })
@@ -196,4 +205,145 @@ it("keeps registration public and preserves the transaction and safe response", 
   expect(bcrypt.getRounds(create.mock.calls[0][0][0].passwordHash)).toBe(10);
   expect(session.withTransaction).toHaveBeenCalledOnce();
   expect(session.endSession).toHaveBeenCalledOnce();
+});
+
+
+it("selects an active workspace and returns a workspace-specific token", async () => {
+  stubSessionUser(fixtureUser());
+
+  stubSingleMembership({
+    tenantId: {
+      _id: new mongoose.Types.ObjectId(firstTenant),
+      name: "First Business"
+    },
+    role: "owner"
+  });
+
+  const response = await request(app)
+    .post("/api/auth/select-tenant")
+    .set("Authorization", "Bearer " + signToken({ userId }))
+    .send({ tenantId: firstTenant })
+    .expect(200);
+
+  expect(response.body.success).toBe(true);
+  expect(response.body.data.tenant).toEqual({
+    id: firstTenant,
+    name: "First Business"
+  });
+  expect(response.body.data.role).toBe("owner");
+
+  expect(verifyToken(response.body.data.token)).toMatchObject({
+    userId,
+    tenantId: firstTenant,
+    role: "owner"
+  });
+
+  expect(response.headers["cache-control"]).toBe("no-store");
+});
+
+it("rejects an invalid workspace ID before database lookup", async () => {
+  stubSessionUser(fixtureUser());
+
+  const memberFind = vi.spyOn(TenantMember, "findOne");
+
+  const response = await request(app)
+    .post("/api/auth/select-tenant")
+    .set("Authorization", "Bearer " + signToken({ userId }))
+    .send({ tenantId: "invalid-id" })
+    .expect(400);
+
+  expect(response.body.success).toBe(false);
+  expect(memberFind).not.toHaveBeenCalled();
+});
+
+it("rejects workspace selection when the user is not an active member", async () => {
+  stubSessionUser(fixtureUser());
+  const member = stubSingleMembership(null);
+
+  const response = await request(app)
+    .post("/api/auth/select-tenant")
+    .set("Authorization", "Bearer " + signToken({ userId }))
+    .send({ tenantId: firstTenant })
+    .expect(403);
+
+  expect(response.body).toEqual({
+    success: false,
+    message: "You do not have access to this workspace."
+  });
+
+  expect(member.findOne).toHaveBeenCalled();
+});
+
+it("rejects selection of a suspended workspace", async () => {
+  stubSessionUser(fixtureUser());
+
+  const member = stubSingleMembership({
+    tenantId: null,
+    role: "owner"
+  });
+
+  const response = await request(app)
+    .post("/api/auth/select-tenant")
+    .set("Authorization", "Bearer " + signToken({ userId }))
+    .send({ tenantId: firstTenant })
+    .expect(403);
+
+  expect(response.body).toEqual({
+    success: false,
+    message: "You do not have access to this workspace."
+  });
+
+  expect(member.findOne).toHaveBeenCalled();
+});
+
+it("restores the selected workspace and role through /me", async () => {
+  stubSessionUser(fixtureUser());
+
+  stubSingleMembership({
+    tenantId: {
+      _id: new mongoose.Types.ObjectId(firstTenant),
+      name: "First Business"
+    },
+    role: "owner"
+  });
+
+  const token = signToken({
+    userId,
+    tenantId: firstTenant,
+    role: "owner"
+  });
+
+  const response = await request(app)
+    .get("/api/auth/me")
+    .set("Authorization", "Bearer " + token)
+    .expect(200);
+
+  expect(response.body.data.tenant).toEqual({
+    id: firstTenant,
+    name: "First Business"
+  });
+
+  expect(response.body.data.role).toBe("owner");
+});
+
+it("rejects /me when the selected workspace membership is suspended", async () => {
+  stubSessionUser(fixtureUser());
+
+  stubSingleMembership(null);
+
+  const token = signToken({
+    userId,
+    tenantId: firstTenant,
+    role: "owner"
+  });
+
+  const response = await request(app)
+    .get("/api/auth/me")
+    .set("Authorization", "Bearer " + token)
+    .expect(403);
+
+  expect(response.body).toEqual({
+  success: false,
+  message: "You do not have access to this workspace."
+  });
 });
