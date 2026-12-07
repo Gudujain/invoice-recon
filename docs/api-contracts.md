@@ -193,3 +193,44 @@ The script creates two demo tenants, five synthetic accounts and five
 memberships. It keeps matching fixtures, rejects collisions, and reports a
 failure without printing credentials or driver diagnostics. Demo Traders
 has four members. Second Company has one. The lonely account has none.
+
+## Module 4 — List current workspace members
+
+`GET /api/tenants/current/members` requires
+`Authorization: Bearer <workspace-token>`. The signed token names the
+selected workspace. The server verifies the active caller, workspace and
+membership, then permits current database roles `owner` and `admin`.
+Request body and query values have no effect on workspace selection.
+
+HTTP 200 includes `Cache-Control: no-store` and the following JSON envelope.
+
+```json
+{
+  "success": true,
+  "message": "Team members retrieved.",
+  "data": {
+    "members": [
+      {
+        "id": "507f1f77bcf86cd799439011",
+        "name": "Demo User",
+        "email": "user@example.test",
+        "role": "owner"
+      }
+    ]
+  }
+}
+```
+
+Each row represents an active membership in the verified workspace whose user
+account is active. Invited and suspended memberships, disabled users and
+missing accounts are excluded. `id` is the user ID. An empty result uses
+`data: { "members": [] }`. The endpoint returns the full roster without an
+ordering guarantee.
+
+Errors use `{ "success": false, "message": "..." }`.
+
+- **401** `Unauthorized` for missing, invalid or expired credentials or an inactive caller.
+- **403** `No workspace selected.` for an identity-only token.
+- **403** `You do not have access to this workspace.` for inactive or missing workspace access.
+- **403** `Insufficient workspace permissions.` for a disallowed current role.
+- **500** `Internal Server Error` for unexpected backend failures.
