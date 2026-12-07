@@ -1,12 +1,19 @@
+
 import { createContext, useContext, useEffect, useState } from 'react'
 import { getToken, setToken, removeToken } from '../utils/tokenStorage.js'
-import { login as loginRequest } from '../services/authService.js'
+import {
+  login as loginRequest,
+  getTenants as getTenantsRequest,
+  selectTenant as selectTenantRequest,
+} from '../services/authService.js'
 import api from '../api/axios.js'
 
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
+  const [tenant, setTenant] = useState(null)
+  const [role, setRole] = useState(null)
   const [tenants, setTenants] = useState([])
   const [loading, setLoading] = useState(true)
 
@@ -21,10 +28,31 @@ export function AuthProvider({ children }) {
 
       try {
         const { data } = await api.get('/auth/me')
+
         setUser(data.data.user)
-      } catch {
-        removeToken()
-        setUser(null)
+        setTenant(data.data.tenant || null)
+        setRole(data.data.role || null)
+
+        // Fetch all available workspaces even when a workspace
+        // is already selected. This keeps the dropdown populated
+        // after refreshing the browser.
+        try {
+          const availableTenants = await getTenantsRequest()
+          setTenants(availableTenants)
+        } catch (tenantError) {
+          setTenants([])
+        }
+      } catch (error) {
+        if (
+          error.response?.status === 401 ||
+          error.response?.status === 403
+        ) {
+          removeToken()
+          setUser(null)
+          setTenant(null)
+          setRole(null)
+          setTenants([])
+        }
       } finally {
         setLoading(false)
       }
@@ -39,6 +67,22 @@ export function AuthProvider({ children }) {
     setToken(result.token)
     setUser(result.user)
     setTenants(result.tenants || [])
+    setTenant(null)
+    setRole(null)
+
+    if (result.tenants?.length === 1) {
+      return selectTenant(result.tenants[0].tenantId)
+    }
+
+    return result
+  }
+
+  async function selectTenant(tenantId) {
+    const result = await selectTenantRequest(tenantId)
+
+    setToken(result.token)
+    setTenant(result.tenant)
+    setRole(result.role)
 
     return result
   }
@@ -46,15 +90,20 @@ export function AuthProvider({ children }) {
   function logout() {
     removeToken()
     setUser(null)
+    setTenant(null)
+    setRole(null)
     setTenants([])
   }
 
   const value = {
     user,
+    tenant,
+    role,
     tenants,
     loading,
     isAuthenticated: Boolean(user),
     login,
+    selectTenant,
     logout,
   }
 
