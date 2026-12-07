@@ -25,6 +25,13 @@ export function AuthProvider({ children }) {
     return selected
   }
 
+  async function loadTenants() {
+  const { data } = await api.get('/auth/tenants')
+  const available = data.data.tenants || []
+  setTenants(available)
+  return available
+}
+
   useEffect(() => {
     async function restoreSession() {
       if (!getToken()) {
@@ -87,6 +94,7 @@ export function AuthProvider({ children }) {
   const value = {
     user,
     tenant,
+    loadTenants,
     tenants,
     loading,
     isAuthenticated: Boolean(user),
