@@ -26,7 +26,7 @@ status is listed below.
   midnight UTC.
 - Preserve financial records during normal application operations. Use the
   applicable lifecycle status, such as `archived`, `cancelled`, or `reversed`.
-- An invoice is overdue when `dueDate` has passed and its status is `unpaid` or
+- An invoice is overdue after its UTC due day when its status is `unpaid` or
   `partially_paid`. Calculate overdue status when needed.
 
 ## Tenant (planned, Member 1)
@@ -88,7 +88,7 @@ Indexes
 - `{ userId: 1, status: 1 }` — lists a user's memberships by status.
 - `{ tenantId: 1, role: 1 }`.
 
-## Customer (planned, Member 1)
+## Customer (implemented)
 
 One business or person the tenant invoices. Collection `customers`.
 Tenant-owned.
@@ -98,13 +98,14 @@ Tenant-owned.
 - `email` — optional String, lowercase, trimmed, email pattern.
 - `phone` — optional String, matches `/^[0-9+ -]{7,15}$/`.
 - `gstin` — optional String, uppercase, same pattern as Tenant GSTIN.
-- `addressLine1` — optional String, trimmed, at most 200 characters.
+- `address` — optional String, trimmed, at most 200 characters.
 - `city` — optional String, trimmed.
 - `state` — optional String, trimmed.
 - `pincode` — optional String, matches `/^[0-9]{6}$/`.
 - `aliases` — optional `[String]`, default `[]`, lowercase and trim each alias.
   Holds other names that appear in bank statements.
 - `status` — required String, default `active`, `CUSTOMER_STATUSES` (`active`, `archived`).
+  The customer API derives `isActive` from status. Archivings preserve the document and its ID.
 - `notes` — optional String, at most 500 characters.
 - `createdAt`, `updatedAt` — automatic Date fields.
 
@@ -115,7 +116,7 @@ Indexes (all non-unique)
 - `{ tenantId: 1, aliases: 1 }`.
 - `{ tenantId: 1, status: 1 }`.
 
-## Invoice (implemented, Member 2)
+## Invoice (implemented)
 
 A bill issued to a customer. Collection `invoices`. Tenant-owned.
 
@@ -124,6 +125,10 @@ A bill issued to a customer. Collection `invoices`. Tenant-owned.
 - `customerId` — required ObjectId, ref `Customer`, the sole customer reference.
 - `issueDate` — required Date.
 - `dueDate` — required Date, on or after `issueDate`.
+- `items` — 1–100 embedded line items for new API writes. Each contains
+  `description`, a positive safe-integer `quantity`, nonnegative
+  `unitPricePaise`, and integer `taxBps` from 0 through 10000. Existing invoices
+  with stored totals can omit the array. Line items have no separate IDs.
 - `subtotalPaise` — required Number, `paise()`.
 - `taxPaise` — required Number, default `0`, `paise()`.
 - `totalPaise` — required Number, `paise()`, at least 1 and equal to `subtotalPaise + taxPaise`.
@@ -141,7 +146,14 @@ rules. `draft`, `unpaid`, and `cancelled` require zero `paidPaise`.
 Change `paidPaise` and `status` in the same save.
 `Invoice.statusForPayment(totalPaise, paidPaise)` returns `unpaid` for zero,
 `partially_paid` for a positive amount below total, and `paid` for the full
-amount on valid input. Balance due is calculated as `totalPaise - paidPaise`.
+amount on valid input. The API calculates balance due as `totalPaise - paidPaise`
+and reports zero outstanding for cancelled invoices. A due date is inclusive
+through the corresponding UTC calendar day.
+
+The model retains its existing `unpaid` default for older callers. Invoice
+creation through the REST API explicitly starts in `draft`. Draft document
+saves use optimistic concurrency. The service guards issue, cancel and delete
+with state and zero-payment predicates.
 
 Indexes
 
@@ -149,6 +161,13 @@ Indexes
 - `{ tenantId: 1, customerId: 1 }`.
 - `{ tenantId: 1, status: 1, dueDate: 1 }`.
 - `{ tenantId: 1, issueDate: -1 }`.
+
+## InvoiceCounter
+
+Collection `invoicecounters`. A counter stores immutable `tenantId` and
+`year`, a whole-number `sequence`, and timestamps. Its string `_id` is
+`<tenantId>:<year>`. MongoDB's unique primary index ensures one document
+per workspace and year. Atomic increments allocate an invoice number.
 
 ## Transaction (implemented, Member 2)
 

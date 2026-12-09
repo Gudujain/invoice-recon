@@ -52,6 +52,7 @@ const customerSchema = new mongoose.Schema(
     address: {
       type: String,
       trim: true,
+      maxlength: 200,
       set: omitEmpty
     },
 

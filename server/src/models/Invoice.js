@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const { INVOICE_STATUSES } = require("./constants");
 const { paise, tenantIdField } = require("./helpers");
 const assertSameTenant = require("../utils/assertSameTenant");
+const calculateInvoiceTotals = require("../utils/invoiceTotals");
 
 const invoiceDate = {
   type: Date,
@@ -12,12 +13,24 @@ const invoiceDate = {
   }
 };
 
+const invoiceItemSchema = new mongoose.Schema({
+  description: { type: String, required: true, trim: true, maxlength: 500 },
+  quantity: { type: Number, required: true, min: 1, validate: Number.isSafeInteger },
+  unitPricePaise: paise({ required: true }),
+  taxBps: { type: Number, required: true, min: 0, max: 10000, validate: Number.isSafeInteger }
+}, { _id: false });
+
 const invoiceSchema = new mongoose.Schema({
   tenantId: tenantIdField,
   invoiceNumber: { type: String, required: true, trim: true, uppercase: true, minlength: 1, maxlength: 30 },
   customerId: { type: mongoose.Schema.Types.ObjectId, ref: "Customer", required: true },
   issueDate: invoiceDate,
   dueDate: invoiceDate,
+  items: {
+    type: [invoiceItemSchema],
+    default: undefined,
+    validate: { validator: (items) => items.length >= 1 && items.length <= 100, message: "Provide 1 to 100 items." }
+  },
   subtotalPaise: paise({ required: true }),
   taxPaise: paise({ required: true, default: 0 }),
   totalPaise: paise({ required: true, min: 1 }),
@@ -30,7 +43,7 @@ const invoiceSchema = new mongoose.Schema({
     set: (value) => typeof value === "string" && !value.trim() ? undefined : value
   },
   createdByUserId: { type: mongoose.Schema.Types.ObjectId, ref: "User" }
-}, { collection: "invoices", timestamps: true });
+}, { collection: "invoices", timestamps: true, optimisticConcurrency: true });
 
 // For issued invoices with valid amounts. Lifecycle transitions are separate.
 invoiceSchema.statics.statusForPayment = function (totalPaise, paidPaise) {
@@ -43,6 +56,13 @@ invoiceSchema.pre("validate", async function () {
 
   if (issueDate && dueDate && dueDate < issueDate) {
     throw new Error("dueDate cannot precede issueDate.");
+  }
+
+  if (this.items) {
+    const calculated = calculateInvoiceTotals(this.items);
+    for (const [field, value] of Object.entries(calculated)) {
+      if (this[field] !== value) this.invalidate(field, "Amount must match invoice items.");
+    }
   }
 
   if (Number.isSafeInteger(subtotalPaise) && subtotalPaise >= 0 &&

@@ -1,4 +1,5 @@
 const { STATUS_CODES } = require("node:http");
+const { WorkspaceRequestError } = require("../utils/workspaceApi");
 
 function notFound(req, res) {
     return res.status(404).json({ success: false, message: "Route not found." });
@@ -7,6 +8,12 @@ function notFound(req, res) {
 function errorHandler(error, req, res, next) {
     if (res.headersSent) {
         return next(error);
+    }
+
+    if (error instanceof WorkspaceRequestError) {
+        return res.status(error.status).json({
+            success: false, message: error.message, ...(error.errors && { errors: error.errors })
+        });
     }
 
     const candidate = error.status ?? error.statusCode;
