@@ -107,4 +107,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { seedDemoAuth };
+module.exports = { seedDemoAuth, demoTenants: [demoTraders, secondCompany] };

@@ -11,6 +11,12 @@ import RegisterPage from '../pages/auth/RegisterPage.jsx'
 import SelectTenantPage from '../pages/auth/SelectTenantPage.jsx'
 import ProtectedRoute from './ProtectedRoute.jsx'
 import RoleRoute from './RoleRoute.jsx'
+import { WorkspaceOutlet } from '../components/resources/ResourceUI.jsx'
+import CustomersPage from '../pages/customers/CustomersPage.jsx'
+import CustomerRecord, { CustomerForm } from '../pages/customers/CustomerRecord.jsx'
+import InvoicesPage from '../pages/invoices/InvoicesPage.jsx'
+import InvoiceDetail from '../pages/invoices/InvoiceDetail.jsx'
+import { EditInvoice, InvoiceForm } from '../pages/invoices/InvoiceForm.jsx'
 
 const pages = [
   { path: '/dashboard', title: 'Dashboard', icon: '▦', group: 'Workspace' },
@@ -38,7 +44,7 @@ export const router = createBrowserRouter([
         children: [
           ...pages
             .filter(({ path }) =>
-              !['/login', '/audit-logs', '/settings'].includes(path)
+              !['/login', '/audit-logs', '/settings', '/customers', '/invoices'].includes(path)
             )
             .map(({ path, title, icon }) => ({
               path,
@@ -48,6 +54,37 @@ export const router = createBrowserRouter([
                 : <PlaceholderPage title={title} icon={icon} />,
             })),
 
+          {
+            path: '/customers',
+            element: <WorkspaceOutlet />,
+            children: [
+              { index: true, handle: { title: 'Customers' }, element: <CustomersPage /> },
+              { path: ':id', handle: { title: 'Customer' }, element: <CustomerRecord /> },
+              {
+                element: <RoleRoute allowedRoles={['owner', 'admin']} />,
+                children: [
+                  { path: 'new', handle: { title: 'Add customer' }, element: <CustomerForm /> },
+                  { path: ':id/edit', handle: { title: 'Edit customer' }, element: <CustomerRecord edit /> },
+                ],
+              },
+            ],
+          },
+
+          {
+            path: '/invoices',
+            element: <WorkspaceOutlet />,
+            children: [
+              { index: true, handle: { title: 'Invoices' }, element: <InvoicesPage /> },
+              { path: ':id', handle: { title: 'Invoice' }, element: <InvoiceDetail /> },
+              {
+                element: <RoleRoute allowedRoles={['owner', 'admin']} />,
+                children: [
+                  { path: 'new', handle: { title: 'Create invoice' }, element: <InvoiceForm /> },
+                  { path: ':id/edit', handle: { title: 'Edit draft invoice' }, element: <EditInvoice /> },
+                ],
+              },
+            ],
+          },
           {
             element: <RoleRoute allowedRoles={['owner', 'admin']} />,
             children: [

@@ -234,3 +234,100 @@ Errors use `{ "success": false, "message": "..." }`.
 - **403** `You do not have access to this workspace.` for inactive or missing workspace access.
 - **403** `Insufficient workspace permissions.` for a disallowed current role.
 - **500** `Internal Server Error` for unexpected backend failures.
+
+## Customer and invoice management
+
+Send `Authorization: Bearer <workspace-token>` on every request. Active owners,
+admins, and accountants can read; only owners and admins can mutate records.
+Membership and the current role are checked against the database per request.
+The server derives workspace scope from `req.tenant.id`. Strict request schemas
+reject undocumented body and query keys, including caller-supplied tenant IDs.
+
+Success uses `{ success: true, message, data }` with `Cache-Control: no-store`.
+Validation failures return HTTP 400 with `{ success: false, message, errors:
+[{ field, message }] }` when field details are available. Domain conflicts
+return 409. Missing and cross-workspace IDs return the same 404. Session errors
+are 401 or 403 as documented above, and unexpected errors produce a generic 500.
+
+Lists return `data.pagination = { page, limit, total, totalPages }` with a
+1-based page, 20 rows by default, and at most 100 rows per query. The
+maximum page is 100000. A page beyond the dataset returns an empty array.
+Search is a case-insensitive literal substring, limited to 100 characters.
+
+### Customers
+
+- `POST /api/customers` returns 201 with `data: { customer, warnings }`.
+- `GET /api/customers` returns 200 with `data: { customers, pagination }`.
+  Optional query keys are `page`, `limit`, `search`, and `status=active|archived`.
+  Search covers name, email, phone, GSTIN and aliases. Sort is name then ID.
+- `GET /api/customers/:id` returns 200 with `data: { customer }`.
+- `PUT /api/customers/:id` returns 200 with `data: { customer, warnings }`.
+- `DELETE /api/customers/:id` archives the record and returns 200 with
+  `data: { customer }`. Archiving an already archived record succeeds.
+
+Create and update accept `name` (required, 2–150 trimmed characters) and
+optional `email`, `phone`, `gstin`, `address`, `city`, `state`, `pincode`,
+`notes`, `aliases` and boolean `isActive`. On update omitted optional fields
+keep their current value. An explicit empty string clears an optional text
+field. Send `isActive: true` to reactivate via PUT. The public record contains
+these fields plus `id`, `status`, `createdAt` and `updatedAt`. Stored status is
+`active` or `archived` and the response derives `isActive` from it.
+
+Create and update return a warning when another record in the workspace
+already uses the same trimmed name, ignoring case. This advisory lookup
+includes archived customers. Duplicate names can still be saved.
+
+### Invoices
+
+- `POST /api/invoices` creates a draft and returns 201 with `data: { invoice }`.
+- `GET /api/invoices` returns 200 with `data: { invoices, pagination }`.
+  Optional query keys are `page`, `limit`, `search` (invoice number),
+  `customerId`, `status`, `from`, and `to` (inclusive issue-date bounds).
+  Sort is issue date descending then ID descending.
+- `GET /api/invoices/:id` returns 200 with `data: { invoice }`.
+- `PUT /api/invoices/:id` accepts the create shape, saves a draft, and
+  returns 200 with `data: { invoice }`. Omitted notes clear the prior notes.
+- `PATCH /api/invoices/:id/status` accepts `{ "action": "issue" }` or
+  `{ "action": "cancel" }` and returns 200 with `data: { invoice }`.
+  Issue moves `draft` to `unpaid`. Cancel accepts an unpaid balance with
+  zero payments in `draft` or `unpaid`. Repeating or reversing a transition
+  returns 409.
+- `DELETE /api/invoices/:id` permanently deletes a zero-paid draft and returns
+  200 with `data: { id }`. Other states return 409.
+
+Create and update example
+
+```json
+{
+  "customerId": "507f1f77bcf86cd799439011",
+  "issueDate": "2026-12-01",
+  "dueDate": "2026-12-31",
+  "items": [
+    { "description": "Installation", "quantity": 2, "unitPricePaise": 100000, "taxBps": 1800 },
+    { "description": "Travel", "quantity": 1, "unitPricePaise": 5000, "taxBps": 1000 }
+  ],
+  "notes": "Monthly service"
+}
+```
+
+Dates are real calendar dates in `YYYY-MM-DD` format. Due date is on or
+after issue date. Each invoice has 1–100 lines with positive whole quantities,
+nonnegative safe-integer unit prices in paise, and 0–10000 integer tax basis
+points. One percentage point equals 100 basis points. The example produces
+`subtotalPaise: 205000`, `taxPaise: 36500`, and `totalPaise: 241500`.
+The server computes and validates totals. Caller-supplied totals, payment
+amounts, number, and status cause HTTP 400.
+
+The response includes `id`, `invoiceNumber`, `customerId`, `customer`,
+`issueDate`, `dueDate`, `items`, `subtotalPaise`, `taxPaise`, `totalPaise`,
+`paidPaise`, `outstandingPaise`, `status`, `overdue`, `notes` when set, and
+timestamps. Dates are ISO UTC timestamps. List customer summaries contain
+ID and name. Detail and mutation responses can include contact and address
+fields. A missing reference returns `customer: null`; old summary-only
+invoices return `items: []`.
+
+New or changed customer associations require an active customer in the same
+workspace. Existing references survive archival. `outstandingPaise` is zero
+for cancelled invoices and otherwise equals total minus paid. `overdue` is
+true after the UTC due day for `unpaid` or `partially_paid` invoices.
+Payment-related states are reserved for future allocation.

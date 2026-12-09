@@ -1,5 +1,33 @@
 @import "tailwindcss";
 
+@media print {
+  .app-layout:has(.invoice-print) {
+    display: block;
+    min-height: 0;
+    background: white;
+  }
+
+  .app-layout:has(.invoice-print) :is(.sidebar, .navbar, .invoice-screen-only, dialog) {
+    display: none !important;
+  }
+
+  .app-layout:has(.invoice-print) .main-content {
+    padding: 0;
+  }
+
+  .invoice-print table {
+    table-layout: fixed;
+  }
+
+  .invoice-print thead {
+    display: table-header-group;
+  }
+
+  .invoice-print :is(tr, dl) {
+    break-inside: avoid;
+  }
+}
+
 @layer base {
   body {
     @apply m-0 min-w-0 bg-slate-50 font-sans text-slate-900 antialiased;

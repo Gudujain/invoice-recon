@@ -8,6 +8,7 @@
     "dev": "nodemon src/server.js",
     "worker": "node src/worker.js",
     "seed:auth": "node src/seed/seedAuth.js",
+    "seed:management": "node src/seed/seedManagement.js",
     "test": "vitest run --globals"
   },
   "keywords": [],

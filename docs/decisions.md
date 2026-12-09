@@ -55,3 +55,44 @@ and only then creates registered model indexes. It disconnects and throws if
 the connected name differs. Use database credentials
 restricted to the assigned development database. A database name check
 cannot establish which cluster the credentials point to.
+
+## Customer management
+
+Use the existing `address` and `status` fields and derive `isActive` in the
+API. Duplicate names are a warning, since two legitimate customers can have
+the same trading name. Soft deletion writes `archived` and preserves the
+invoice reference. Historical invoice details read the current customer
+record, so later customer edits are reflected. No billing-address snapshot
+is taken.
+
+Owner and admin roles can write customers and invoices. Accountants can read
+both resources. The server uses the membership role verified for that
+request. A keyed resource outlet, abortable reads and a token-aware 401
+handler protect workspace switching on the client.
+
+## Invoice numbering, money and lifecycle
+
+Allocate `INV-YYYY-NNNN` at draft creation, using its original issue year.
+Numbers retain at least four sequence digits and remain unchanged during
+edits. Initialize each atomic workspace/year counter above pre-existing
+matching numbers and preserve the unique workspace/number invoice index.
+Failed inserts and draft deletion can leave gaps. The allocated counter and
+invoice insert are separate writes, so retries may consume a new number.
+
+Calculate a line subtotal as quantity times unit price in integer paise.
+Round each line's nonnegative tax half up to the nearest paise using integer
+basis points, then sum the rounded taxes. BigInt intermediates protect the
+multiplication and rounding step. Reject totals outside the safe integer
+range before converting to Mongoose Numbers. Existing summary-only invoices
+remain readable.
+
+Issue maps draft to the canonical unpaid status and does not send email.
+Cancel applies to zero-paid draft or unpaid invoices. Delete applies only
+to zero-paid drafts. Guarded single-document mutations and optimistic
+draft saves protect against concurrent status changes. Allocation and
+payment history remain future modules. Their writes must coordinate
+invoice status and paid amounts with this policy.
+
+Pagination uses bounded offset queries with an ID tie-breaker. Escaped
+substring search can scan larger workspaces within the tenant scope. A
+future search index or cursor API may be appropriate at higher volume.
