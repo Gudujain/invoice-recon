@@ -96,3 +96,42 @@ invoice status and paid amounts with this policy.
 Pagination uses bounded offset queries with an ID tie-breaker. Escaped
 substring search can scan larger workspaces within the tenant scope. A
 future search index or cursor API may be appropriate at higher volume.
+
+## Workspace and team permissions
+
+The earlier contracts allowed owners and admins to view Team, and
+established financial read access for all three roles and write access
+for owners and admins. The permission matrix left team writes, separate
+workspace creation, and ownership transfer unspecified.
+
+Any active account can create a separate workspace. Owners can add admins
+and accountants and change non-owner roles. Admins can add accountants.
+Accountants have no Team access. Owner memberships cannot be assigned,
+demoted, or removed through team endpoints. This preserves all owners
+under concurrent requests. Confirm broader privileges before extending
+this policy.
+
+Direct adds require an active registered account. Existing invited and
+suspended memberships stay unchanged and produce a conflict. The affected
+user can refresh the picker or reopen the workspace switcher to discover
+the membership. New-user invitations, email delivery and push updates are
+outside this iteration.
+
+## Bank statement identity and financial summaries
+
+Use the trimmed, case-sensitive bank reference as the transaction identity
+within a tenant. Without a reference, use `CSV-SHA256:` and the SHA-256 of the
+JSON array containing the UTC date, normalized description, paise amount,
+direction and normalized counterparty. The prefix is reserved for generated
+references. Supply distinct references for separate records with identical
+normalized contents.
+
+Matching keys with equal transaction details are duplicates. A reference
+with different details is a conflict. Preview checks both the file and
+database. Confirmation uses the existing unique tenant/reference index
+and insert-only upserts. The upload stores no raw statement or filename.
+
+Dashboard invoice totals cover issued states and use actual paid paise.
+Imported credits are shown separately. MongoDB converts stored safe paise
+to integers and then Decimal128 before summing. The API sends exact
+decimal strings for summed amounts.

@@ -42,6 +42,12 @@ followed by `npm --prefix server run seed:management`. Use the assigned
 database and keep `ALLOW_SEED=false` otherwise. The management seed installs
 customers and invoices for both demo workspaces and preserves edited fixtures.
 
+The optional RBAC seed adds two workspaces, four test accounts, and sample
+financial records. It requires the seed opt-in and explicit confirmation of
+the database selected by `MONGO_URI`. [Credentials and testing checklist](docs/workspace-team-testing.md)
+
 - [API contracts](docs/api-contracts.md)
 - [Schema](docs/schema.md)
 - [Architecture, walkthroughs, and interview practice](docs/learning/customer-invoice-management.md)
+- [Day 2 bank import, transactions, and dashboard review](docs/reviews/day2-bank-import-transactions-dashboard.md)
+- [Synthetic bank statement CSV](client/public/samples/bank-statement.csv)

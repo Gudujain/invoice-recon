@@ -235,6 +235,62 @@ Errors use `{ "success": false, "message": "..." }`.
 - **403** `Insufficient workspace permissions.` for a disallowed current role.
 - **500** `Internal Server Error` for unexpected backend failures.
 
+## Workspace and team management
+
+### POST /api/tenants
+
+Send an identity or workspace Bearer token for an active user and
+`{ "name": "North Branch" }`. The 2–100 character name is trimmed. The
+server creates the workspace and its active owner membership in one
+transaction. Existing memberships and the default workspace preference
+are preserved.
+
+HTTP 201 returns a session for the new workspace.
+
+```json
+{
+  "success": true,
+  "message": "Workspace created.",
+  "data": {
+    "tenant": { "id": "507f1f77bcf86cd799439012", "name": "North Branch" },
+    "role": "owner",
+    "token": "<workspace JWT>"
+  }
+}
+```
+
+### POST /api/tenants/current/members
+
+Send a workspace token and
+`{ "email": "someone@example.test", "role": "accountant" }`.
+The email identifies an active registered account and is trimmed and
+matched case-insensitively. Owners may assign Admin or Accountant. Admins
+may assign Accountant. The call creates an active membership and sends
+no email.
+
+HTTP 201 returns `{ success: true, message: "Member added.", data: { member } }`.
+The member shape is `{ id, name, email, role }`. The ID identifies the user.
+Unknown or disabled accounts return 404. Any existing membership, including
+a suspended or invited one, returns 409.
+
+### PATCH /api/tenants/current/members/:userId/role
+
+Send a workspace token and `{ "role": "admin" }`. Only owners can
+change an active Admin or Accountant membership between those two roles.
+Use the user's ID from the roster. HTTP 200 returns
+`{ success: true, message: "Member role updated.", data: { member } }`.
+Unknown, unavailable, or foreign members return 404. Changing an existing
+owner returns 409. Requesting assignment of `owner` returns 400. Member
+removal and ownership transfer have no routes.
+
+These endpoints send `Cache-Control: no-store` on success. They return
+400 for validation, 401 for rejected authentication, 403 for denied
+workspace access or permissions, and 500 for unexpected failures. The
+server scopes both Team mutations to the authenticated workspace. The
+request body accepts no tenant ID. Query parameters have no effect on
+the target. Existing tokens remain valid after a role change, and each
+authorization uses the role currently stored in the database.
+
 ## Customer and invoice management
 
 Send `Authorization: Bearer <workspace-token>` on every request. Active owners,
@@ -331,3 +387,86 @@ workspace. Existing references survive archival. `outstandingPaise` is zero
 for cancelled invoices and otherwise equals total minus paid. `overdue` is
 true after the UTC due day for `unpaid` or `partially_paid` invoices.
 Payment-related states are reserved for future allocation.
+
+## Bank statements and transactions
+
+All active workspace roles can read transactions and the dashboard. Owners
+and Admins can preview and import. Every endpoint requires a workspace
+Bearer token and uses the verified tenant.
+
+### POST /api/transactions/import/preview and POST /api/transactions/import
+
+Send the original UTF-8 CSV bytes as the body with `Content-Type: text/csv`.
+Preview validates without writes. Confirmation parses the bytes again and
+checks duplicate references against current database records.
+
+```csv
+date,reference,description,counterparty,amount,type
+2026-11-05,DEMO-BANK-001,"Payment for tools, November",Aster Demo,12500.50,credit
+2026-11-06,DEMO-BANK-002,"Transfer to ""Demo Supplies""",Demo Supplies,2300.00,debit
+```
+
+The limit is 512 KiB and 1,000 nonblank transaction rows. The required
+headers are `date`, `description`, `amount`, and `type`. The optional
+headers are `reference` and `counterparty`. Header order and case may vary.
+BOMs, quoted fields, embedded commas, escaped quotes and standard line
+endings are accepted. Blank rows are ignored. Each row reports the
+physical line where the record ends.
+
+Dates must be real `YYYY-MM-DD` calendar dates. Amounts must be positive
+decimal rupees with up to two fractional digits and fit in safe paise.
+Signed values, separators and excess precision are rejected. Direction is
+`credit` or `debit`. Debits retain their direction with a positive magnitude.
+Description, reference and counterparty are limited to 500, 100 and 200
+characters.
+
+Both routes return HTTP 200 and the existing envelope. Example `data` for
+a two-line preview follows.
+
+```json
+{
+  "summary": { "total": 2, "valid": 1, "invalid": 1, "duplicates": 0, "imported": 0, "skipped": 1 },
+  "rows": [
+    { "line": 2, "state": "ready", "transaction": {
+      "bankReference": "DEMO-BANK-001", "transactionDate": "2026-11-05T00:00:00.000Z",
+      "description": "Example credit", "amountPaise": 1250050, "type": "credit"
+    } },
+    { "line": 3, "state": "invalid", "errors": ["Type must be credit or debit."] }
+  ]
+}
+```
+
+On confirmation, successfully stored rows have state `imported`. A UUID
+`importBatchId` is included when any row is stored. `valid` counts ready
+rows at preview or imported rows at confirmation. `skipped` counts invalid
+rows and duplicates. Duplicate or conflicting-reference rows can include
+the parsed transaction. Invalid field values or row widths produce row
+errors. Unsupported headers or malformed CSV syntax return 400. Unsupported
+content type returns 415. Oversized requests return 413.
+
+Confirmation persists valid rows independently. They start unmatched
+with zero allocated paise. A database error can interrupt a partially
+completed import. Retrying the original file deduplicates stored rows.
+
+### GET /api/transactions and GET /api/transactions/:id
+
+The list accepts `page`, `limit` (up to 100), `search`, `status`, `type`,
+`from` and `to` (inclusive UTC dates), `minPaise`, `maxPaise`,
+`importBatchId`, and `sort` (`date_desc`, `date_asc`, `amount_desc`,
+`amount_asc`). Search is a literal substring match over description,
+reference and counterparty. Default sorting is newest transaction date.
+Example `GET /api/transactions?type=credit&minPaise=10000&sort=amount_desc`.
+Success returns `data.transactions` and `data.pagination`. Detail returns
+`data.transaction`, with ID, reference, date, description, counterparty
+when present, amount, direction, status and allocated amount.
+Unknown and foreign IDs return 404.
+
+### GET /api/dashboard/summary
+
+The summary returns `data.invoices` with `issuedPaise`, `paidPaise`,
+`outstandingPaise` and `statuses` counts for unpaid, partially paid, and paid
+invoices. Drafts and cancelled invoices are excluded from these calculations.
+`data.transactions` contains `importedCount`, `incomingPaise` for imported
+credits, and `unmatchedCount` across workspace transactions. Aggregate amounts
+are decimal paise strings. `recentInvoices` and `recentTransactions` return up
+to five records each. Empty workspaces return zero totals and empty lists.
