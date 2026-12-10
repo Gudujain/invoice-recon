@@ -7,6 +7,7 @@ const transactionSchema = new mongoose.Schema({
   bankReference: { type: String, required: true, trim: true, minlength: 1, maxlength: 100 },
   transactionDate: { type: Date, required: true },
   description: { type: String, required: true, trim: true, maxlength: 500 },
+  counterparty: { type: String, trim: true, maxlength: 200 },
   amountPaise: paise({ required: true, min: 1 }),
   type: { type: String, required: true, enum: TRANSACTION_TYPES, default: "credit" },
   balancePaise: paise(),
@@ -44,5 +45,6 @@ transactionSchema.index({ tenantId: 1, bankReference: 1 }, { unique: true });
 transactionSchema.index({ tenantId: 1, status: 1, transactionDate: -1 });
 transactionSchema.index({ tenantId: 1, transactionDate: -1 });
 transactionSchema.index({ tenantId: 1, amountPaise: 1 });
+transactionSchema.index({ tenantId: 1, importBatchId: 1, transactionDate: -1 });
 
 module.exports = mongoose.model("Transaction", transactionSchema);

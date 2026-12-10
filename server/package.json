@@ -9,6 +9,7 @@
     "worker": "node src/worker.js",
     "seed:auth": "node src/seed/seedAuth.js",
     "seed:management": "node src/seed/seedManagement.js",
+    "seed:rbac": "node src/seed/seedRbac.js",
     "test": "vitest run --globals"
   },
   "keywords": [],
@@ -19,6 +20,7 @@
     "axios": "^1.21.1",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
+    "csv-parse": "^7.0.3",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3",

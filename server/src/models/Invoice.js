@@ -90,7 +90,7 @@ invoiceSchema.pre("validate", async function () {
   }
 
   if (this.isNew || this.isModified(["tenantId", "customerId"])) {
-    await assertSameTenant("Customer", this.customerId, this.tenantId);
+    await assertSameTenant("Customer", this.customerId, this.tenantId, "Customer", this.$session());
   }
 });
 

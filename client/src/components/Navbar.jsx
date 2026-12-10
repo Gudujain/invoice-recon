@@ -1,15 +1,30 @@
 
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 
 export default function Navbar({ title, menuOpen, onMenuToggle }) {
-  const { tenant, tenants, selectTenant, role } = useAuth()
+  const { tenant, tenants, selectTenant, refreshTenants, role } = useAuth()
   const navigate = useNavigate()
 
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [switching, setSwitching] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
+
+  async function toggleWorkspaceMenu() {
+    setError('')
+    setDropdownOpen(!dropdownOpen)
+    if (dropdownOpen) return
+    setRefreshing(true)
+    try {
+      await refreshTenants()
+    } catch {
+      setError('Could not refresh your workspaces. Open the menu again to retry.')
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   async function handleWorkspaceChange(tenantId) {
     if (String(tenantId) === String(tenant?.id)) {
@@ -53,10 +68,7 @@ export default function Navbar({ title, menuOpen, onMenuToggle }) {
         <div className="relative">
           <button
             type="button"
-            onClick={() => {
-              setError('')
-              setDropdownOpen((open) => !open)
-            }}
+            onClick={toggleWorkspaceMenu}
             aria-expanded={dropdownOpen}
             aria-haspopup="true"
             className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-gray-50"
@@ -82,7 +94,7 @@ export default function Navbar({ title, menuOpen, onMenuToggle }) {
 
 
 {dropdownOpen && (
-  <div className="absolute left-0 top-full z-50 mt-2 w-80 rounded-xl border border-gray-200 bg-white p-2 shadow-xl">
+  <div className="absolute left-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-7rem))] rounded-xl border border-gray-200 bg-white p-2 shadow-xl">
     <p className="px-3 py-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
       Switch workspace
     </p>
@@ -118,6 +130,13 @@ export default function Navbar({ title, menuOpen, onMenuToggle }) {
         )
       })}
     </div>
+
+    <Link to="/workspaces/new" onClick={() => setDropdownOpen(false)}
+      className="block rounded-lg border-t border-slate-200 px-3 py-3 text-sm font-semibold hover:bg-gray-50">
+      Create workspace
+    </Link>
+
+    {refreshing && <p role="status" className="px-3 py-2 text-sm text-gray-500">Refreshing workspaces…</p>}
 
     {switching && (
       <p className="px-3 py-2 text-sm text-gray-500">

@@ -2,7 +2,9 @@
 const mongoose = require("mongoose");
 const Tenant = require("../models/Tenant");
 const TenantMember = require("../models/TenantMember");
+const User = require("../models/User");
 const { signToken } = require("../utils/jwt");
+const { WorkspaceRequestError } = require("../utils/workspaceApi");
 
 class TenantAccessError extends Error {
   constructor() {
@@ -30,6 +32,22 @@ function publicTenant(tenant) {
     id: tenant._id.toString(),
     name: tenant.name
   };
+}
+
+async function createOwnedTenant(userId, name, session) {
+  const [tenant] = await Tenant.create([{ name, createdByUserId: userId }], { session });
+  await TenantMember.create([{
+    tenantId: tenant._id, userId, role: "owner", status: "active"
+  }], { session });
+  return tenant;
+}
+
+async function createTenant(userId, name) {
+  return mongoose.connection.transaction(async (session) => {
+    const tenant = publicTenant(await createOwnedTenant(userId, name, session));
+    const role = "owner";
+    return { tenant, role, token: signToken({ userId, tenantId: tenant.id, role }) };
+  });
 }
 
 async function getMembership(userId, tenantId) {
@@ -105,18 +123,65 @@ async function listTenantMembers(tenantId) {
 
   return memberships
     .filter(({ userId }) => userId)
-    .map(({ userId, role }) => ({
-      id: userId._id.toString(),
-      name: userId.name,
-      email: userId.email,
-      role
-    }));
+    .map(({ userId, role }) => publicMember(userId, role));
+}
+
+function publicMember(user, role) {
+  return { id: String(user._id), name: user.name, email: user.email, role };
+}
+
+async function addMember(tenant, actorId, { email, role }) {
+  const mayAssign = role === "accountant"
+    ? ["owner", "admin"].includes(tenant.role)
+    : role === "admin" && tenant.role === "owner";
+  if (!mayAssign) throw new WorkspaceRequestError(403, "You cannot assign that workspace role.");
+
+  const user = await User.findOne({ email, status: "active" }).select("name email").lean();
+  if (!user) throw new WorkspaceRequestError(404, "No active registered user found with that email.");
+
+  try {
+    await TenantMember.create({
+      tenantId: tenant.id, userId: user._id, role, status: "active", invitedByUserId: actorId
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      throw new WorkspaceRequestError(409, "This user already has a membership in this workspace.");
+    }
+    throw error;
+  }
+  return publicMember(user, role);
+}
+
+async function updateMemberRole(tenant, userId, role) {
+  if (tenant.role !== "owner" || !["admin", "accountant"].includes(role)) {
+    throw new WorkspaceRequestError(403, "You cannot change that workspace role.");
+  }
+
+  const key = { tenantId: tenant.id, userId, status: "active" };
+  const membership = await TenantMember.findOne(key).select("role").lean();
+  if (!membership) throw new WorkspaceRequestError(404, "Active member not found.");
+  if (membership.role === "owner") {
+    throw new WorkspaceRequestError(409, "Owner memberships are protected.");
+  }
+  const user = await User.findOne({ _id: userId, status: "active" }).select("name email").lean();
+  if (!user) throw new WorkspaceRequestError(404, "Active member not found.");
+
+  const { matchedCount } = await TenantMember.updateOne(
+    { ...key, role: { $in: ["admin", "accountant"] } },
+    { $set: { role } }, { runValidators: true }
+  );
+  if (!matchedCount) throw new WorkspaceRequestError(409, "Membership changed. Refresh the team and try again.");
+  return publicMember(user, role);
 }
 
 module.exports = {
+  createOwnedTenant,
+  createTenant,
   getMembership,
   getUserTenants,
   selectTenant,
   TenantAccessError,
-  listTenantMembers
+  listTenantMembers,
+  addMember,
+  updateMemberRole
 };
