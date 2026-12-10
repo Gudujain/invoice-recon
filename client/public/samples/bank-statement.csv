@@ -1,0 +1,4 @@
+date,reference,description,counterparty,amount,type
+2026-11-05,DEMO-BANK-001,"Payment for tools, November",Aster Demo,12500.50,credit
+2026-11-06,DEMO-BANK-002,"Transfer to ""Demo Supplies""",Demo Supplies,2300.00,debit
+2026-11-07,,Service payment,Birch Demo,12500.50,credit

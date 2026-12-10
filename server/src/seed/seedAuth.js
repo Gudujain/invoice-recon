@@ -38,7 +38,7 @@ function matchesFixture(document, fixture) {
   );
 }
 
-async function missingFixtures(model, fixtures, alternateKey, session) {
+async function missingFixtures(model, fixtures, alternateKey, session, password = DEMO_PASSWORD) {
   const missing = [];
   for (const fixture of fixtures) {
     const query = model.find({ $or: [{ _id: fixture._id }, alternateKey(fixture)] });
@@ -51,8 +51,8 @@ async function missingFixtures(model, fixtures, alternateKey, session) {
 
     const [existing] = matches;
     if (matches.length !== 1 || !matchesFixture(existing, fixture)
-        || (model === User && !(await comparePassword(DEMO_PASSWORD, existing.passwordHash)))) {
-      throw new Error("A demo auth fixture conflicts with an existing record.");
+        || (model === User && !(await comparePassword(password, existing.passwordHash)))) {
+      throw new Error("A demo fixture conflicts with an existing record.");
     }
   }
   return missing;
@@ -107,4 +107,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { seedDemoAuth, demoTenants: [demoTraders, secondCompany] };
+module.exports = { seedDemoAuth, missingFixtures, demoTenants: [demoTraders, secondCompany] };

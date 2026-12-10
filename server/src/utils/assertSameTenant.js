@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
 
-async function assertSameTenant(modelName, id, tenantId, label = modelName) {
+async function assertSameTenant(modelName, id, tenantId, label = modelName, session) {
   if (id == null || tenantId == null) return;
 
   if (!mongoose.isObjectIdOrHexString(id)) {
@@ -11,7 +11,9 @@ async function assertSameTenant(modelName, id, tenantId, label = modelName) {
   }
 
   const Model = mongoose.model(modelName);
-  const match = await Model.exists({ _id: id, tenantId });
+  const query = Model.exists({ _id: id, tenantId });
+  if (session) query.session(session);
+  const match = await query;
   if (!match) {
     throw new Error(`${label} does not exist in this tenant.`);
   }

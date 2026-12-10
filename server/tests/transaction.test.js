@@ -93,6 +93,7 @@ test("declares the transaction indexes with their key order and uniqueness", () 
       [[["tenantId", 1], ["bankReference", 1]], true],
       [[["tenantId", 1], ["status", 1], ["transactionDate", -1]], false],
       [[["tenantId", 1], ["transactionDate", -1]], false],
-      [[["tenantId", 1], ["amountPaise", 1]], false]
+      [[["tenantId", 1], ["amountPaise", 1]], false],
+      [[["tenantId", 1], ["importBatchId", 1], ["transactionDate", -1]], false]
     ]);
 });

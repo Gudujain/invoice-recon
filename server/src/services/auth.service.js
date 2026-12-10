@@ -1,11 +1,9 @@
 const mongoose = require("mongoose");
 const User = require("../models/User");
-const Tenant = require("../models/Tenant");
-const TenantMember = require("../models/TenantMember");
 const { hashPassword, comparePassword } = require("../utils/password");
 
 const { signToken } = require("../utils/jwt");
-const { getUserTenants, getMembership, TenantAccessError } = require("./tenant.service");
+const { createOwnedTenant, getUserTenants, getMembership, TenantAccessError } = require("./tenant.service");
 
 class RegistrationError extends Error {
   constructor(message, status) {
@@ -46,23 +44,7 @@ const registerUser = async ({
         { session }
       );
 
-      const [tenant] = await Tenant.create(
-        [{
-          name: businessName,
-          createdByUserId: user._id
-        }],
-        { session }
-      );
-
-      await TenantMember.create(
-        [{
-          tenantId: tenant._id,
-          userId: user._id,
-          role: "owner",
-          status: "active"
-        }],
-        { session }
-      );
+      const tenant = await createOwnedTenant(user._id, businessName, session);
 
       user.defaultTenantId = tenant._id;
       await user.save({ session });

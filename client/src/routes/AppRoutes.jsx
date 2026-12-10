@@ -9,6 +9,7 @@ import TeamPage from '../pages/TeamPage.jsx'
 import LoginPage from '../pages/auth/LoginPage.jsx'
 import RegisterPage from '../pages/auth/RegisterPage.jsx'
 import SelectTenantPage from '../pages/auth/SelectTenantPage.jsx'
+import CreateWorkspacePage from '../pages/auth/CreateWorkspacePage.jsx'
 import ProtectedRoute from './ProtectedRoute.jsx'
 import RoleRoute from './RoleRoute.jsx'
 import { WorkspaceOutlet } from '../components/resources/ResourceUI.jsx'
@@ -17,6 +18,9 @@ import CustomerRecord, { CustomerForm } from '../pages/customers/CustomerRecord.
 import InvoicesPage from '../pages/invoices/InvoicesPage.jsx'
 import InvoiceDetail from '../pages/invoices/InvoiceDetail.jsx'
 import { EditInvoice, InvoiceForm } from '../pages/invoices/InvoiceForm.jsx'
+import BankImportPage from '../pages/transactions/BankImportPage.jsx'
+import TransactionsPage from '../pages/transactions/TransactionsPage.jsx'
+import TransactionDetail from '../pages/transactions/TransactionDetail.jsx'
 
 const pages = [
   { path: '/dashboard', title: 'Dashboard', icon: '▦', group: 'Workspace' },
@@ -39,20 +43,36 @@ export const router = createBrowserRouter([
     element: <ProtectedRoute />,
     children: [
       { path: '/select-tenant', element: <SelectTenantPage /> },
+      { path: '/workspaces/new', element: <CreateWorkspacePage /> },
       {
         element: <AppLayout pages={pages} />,
         children: [
           ...pages
             .filter(({ path }) =>
-              !['/login', '/audit-logs', '/settings', '/customers', '/invoices'].includes(path)
+              !['/login', '/audit-logs', '/settings', '/dashboard', '/customers', '/invoices', '/transactions'].includes(path)
             )
             .map(({ path, title, icon }) => ({
               path,
               handle: { title },
-              element: path === '/dashboard'
-                ? <Dashboard />
-                : <PlaceholderPage title={title} icon={icon} />,
+              element: <PlaceholderPage title={title} icon={icon} />,
             })),
+
+          {
+            element: <WorkspaceOutlet />,
+            children: [{ path: '/dashboard', handle: { title: 'Dashboard' }, element: <Dashboard /> }],
+          },
+          {
+            path: '/transactions',
+            element: <WorkspaceOutlet />,
+            children: [
+              { index: true, handle: { title: 'Bank transactions' }, element: <TransactionsPage /> },
+              { path: ':id', handle: { title: 'Transaction details' }, element: <TransactionDetail /> },
+              {
+                element: <RoleRoute allowedRoles={['owner', 'admin']} />,
+                children: [{ path: 'import', handle: { title: 'Import bank statement' }, element: <BankImportPage /> }],
+              },
+            ],
+          },
 
           {
             path: '/customers',

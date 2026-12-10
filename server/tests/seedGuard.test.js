@@ -104,6 +104,17 @@ test("refuses model settings that could cause writes before database verificatio
   expect(model.createIndexes).not.toHaveBeenCalled();
 });
 
+test("rejects a mismatched confirmed database before connecting", async () => {
+  await expect(connectSafely({ confirmedDatabase: devB })).rejects.toThrow(/confirmed database does not match/);
+  expect(mongoose.connect).not.toHaveBeenCalled();
+});
+
+test("rejects a confirmed seed outside development and test before connecting", async () => {
+  vi.stubEnv("NODE_ENV", "staging");
+  await expect(connectSafely({ confirmedDatabase: devA })).rejects.toThrow(/development or test/);
+  expect(mongoose.connect).not.toHaveBeenCalled();
+});
+
 test("keeps driver diagnostics out of errors and disconnects on connection failure", async () => {
   mongoose.connect.mockRejectedValue(new Error("mongodb://user:secret@localhost/" + devA));
   await expect(connectSafely()).rejects.toThrow(/^Could not connect to the approved seed database\.$/);

@@ -7,6 +7,7 @@ import {
   selectTenant as selectTenantRequest,
 } from '../services/authService.js'
 import api from '../api/axios.js'
+import { createTenant as createTenantRequest } from '../services/tenantService.js'
 
 const AuthContext = createContext(null)
 
@@ -39,7 +40,7 @@ export function AuthProvider({ children }) {
         try {
           const availableTenants = await getTenantsRequest()
           setTenants(availableTenants)
-        } catch (tenantError) {
+        } catch {
           setTenants([])
         }
       } catch (error) {
@@ -87,6 +88,32 @@ export function AuthProvider({ children }) {
     return result
   }
 
+  async function refreshTenants(currentTenantId = tenant?.id) {
+    const token = getToken()
+    if (!token) return
+    const availableTenants = await getTenantsRequest()
+    if (getToken() !== token) return
+    setTenants(availableTenants)
+    if (currentTenantId) {
+      setRole(availableTenants.find(({ tenantId }) => tenantId === currentTenantId)?.role ?? null)
+    }
+  }
+
+  async function createWorkspace(name) {
+    const token = getToken()
+    const result = await createTenantRequest(name)
+    if (getToken() !== token) return
+    setToken(result.token)
+    setTenant(result.tenant)
+    setRole(result.role)
+    // Keep the confirmed workspace available even if the list refresh fails.
+    setTenants((current) => [...current, {
+      tenantId: result.tenant.id, name: result.tenant.name, role: result.role,
+    }])
+    refreshTenants(result.tenant.id).catch(() => {})
+    return result.tenant
+  }
+
   function logout() {
     removeToken()
     setUser(null)
@@ -104,6 +131,8 @@ export function AuthProvider({ children }) {
     isAuthenticated: Boolean(user),
     login,
     selectTenant,
+    refreshTenants,
+    createWorkspace,
     logout,
   }
 

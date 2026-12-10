@@ -13,7 +13,7 @@ export default function ProtectedRoute() {
     return <Navigate to="/login" replace />
   }
 
-  if (!tenant && location.pathname !== '/select-tenant') {
+  if (!tenant && !['/select-tenant', '/workspaces/new'].includes(location.pathname)) {
     return <Navigate to="/select-tenant" replace />
   }
 

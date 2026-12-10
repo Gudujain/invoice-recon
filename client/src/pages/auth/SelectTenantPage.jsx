@@ -1,16 +1,29 @@
 
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import Alert from '../../components/common/Alert.jsx'
 
 export default function SelectTenantPage() {
-  const { tenants, selectTenant, logout } = useAuth()
+  const { tenants, selectTenant, refreshTenants, logout } = useAuth()
   const navigate = useNavigate()
 
   const [selectedId, setSelectedId] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+
+  async function handleRefresh() {
+    setRefreshing(true)
+    setError('')
+    try {
+      await refreshTenants()
+    } catch {
+      setError('Could not refresh your workspaces. Please try again.')
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   async function handleSelect(tenantId) {
     setError('')
@@ -51,6 +64,12 @@ export default function SelectTenantPage() {
       </div>
 
       <Alert type="error">{error}</Alert>
+      <div className="mb-4 flex flex-wrap gap-2">
+        <Link className="button" to="/workspaces/new">Create workspace</Link>
+        <button type="button" className="button" onClick={handleRefresh} disabled={refreshing || submitting}>
+          {refreshing ? 'Refreshing…' : 'Refresh workspaces'}
+        </button>
+      </div>
 
       {tenants.length === 0 ? (
         <div className="rounded-xl border p-8 text-center">

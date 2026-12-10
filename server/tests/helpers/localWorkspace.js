@@ -10,7 +10,7 @@ const Tenant = require("../../src/models/Tenant");
 const TenantMember = require("../../src/models/TenantMember");
 const { signToken } = require("../../src/utils/jwt");
 
-async function startTestDatabase(dbName = "invoice_recon_integration_test") {
+async function startTestDatabase(dbName = "invoice_recon_integration_test", { replicaSet = false } = {}) {
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
   await once(socket, "listening");
@@ -20,7 +20,8 @@ async function startTestDatabase(dbName = "invoice_recon_integration_test") {
   const dir = await mkdtemp(path.join(os.tmpdir(), "invoice-recon-test-"));
   const mongo = spawn(process.env.MONGOD_BIN, [
     "--bind_ip", "127.0.0.1", "--port", String(port), "--dbpath", dir,
-    "--logpath", path.join(dir, "mongo.log")
+    "--logpath", path.join(dir, "mongo.log"),
+    ...(replicaSet ? ["--replSet", "invoice-recon-test"] : [])
   ], { windowsHide: true });
   const exited = new Promise((resolve) => {
     mongo.once("close", resolve);
@@ -35,8 +36,20 @@ async function startTestDatabase(dbName = "invoice_recon_integration_test") {
     }
   }
   try {
-    await mongoose.connect(`mongodb://127.0.0.1:${port}/${dbName}`, {
-      serverSelectionTimeoutMS: 10000
+    const host = `127.0.0.1:${port}`;
+    const uri = `mongodb://${host}/${dbName}`;
+    if (replicaSet) {
+      const admin = new mongoose.mongo.MongoClient(uri, { directConnection: true, serverSelectionTimeoutMS: 10000 });
+      try {
+        await admin.db("admin").command({
+          replSetInitiate: { _id: "invoice-recon-test", members: [{ _id: 0, host }] }
+        });
+      } finally {
+        await admin.close();
+      }
+    }
+    await mongoose.connect(uri, {
+      serverSelectionTimeoutMS: 10000, ...(replicaSet && { replicaSet: "invoice-recon-test" })
     });
     await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
     return stop;

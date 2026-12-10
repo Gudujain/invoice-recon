@@ -29,7 +29,7 @@ status is listed below.
 - An invoice is overdue after its UTC due day when its status is `unpaid` or
   `partially_paid`. Calculate overdue status when needed.
 
-## Tenant (planned, Member 1)
+## Tenant (implemented)
 
 One business workspace. Collection `tenants`. Global model.
 
@@ -52,7 +52,7 @@ Indexes
   Tenants can omit GSTIN.
 - `{ name: 1 }`.
 
-## User (planned, Member 1)
+## User (implemented)
 
 One person who can log in. Collection `users`. Global model. Membership and
 role are represented by `TenantMember`.
@@ -87,6 +87,11 @@ Indexes
 - `{ tenantId: 1, userId: 1 }` — unique membership per tenant and user.
 - `{ userId: 1, status: 1 }` — lists a user's memberships by status.
 - `{ tenantId: 1, role: 1 }`.
+
+Workspace creation inserts the tenant and its first active owner membership
+in one transaction. Direct adds set `invitedByUserId` to the actor and create
+an active membership. The unique workspace/user index also applies to
+invited and suspended rows and prevents concurrent duplicate adds.
 
 ## Customer (implemented)
 
@@ -178,6 +183,7 @@ One imported bank statement row. Collection `transactions`. Tenant-owned.
   or UTR. The importer generates one from a row hash if the CSV omits it.
 - `transactionDate` — required Date.
 - `description` — required String, trimmed, at most 500 characters.
+- `counterparty` — optional String, trimmed, at most 200 characters for the payer or payee.
 - `amountPaise` — required Number, `paise()`, greater than zero. Direction
   comes from `type`.
 - `type` — required String, default `credit`, `TRANSACTION_TYPES` (`credit`, `debit`).
@@ -200,6 +206,7 @@ Indexes
 - `{ tenantId: 1, status: 1, transactionDate: -1 }`.
 - `{ tenantId: 1, transactionDate: -1 }`.
 - `{ tenantId: 1, amountPaise: 1 }`.
+- `{ tenantId: 1, importBatchId: 1, transactionDate: -1 }` — filters recent records from an import batch.
 
 ## MatchReview (implemented, Member 2)
 

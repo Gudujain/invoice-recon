@@ -1,4 +1,6 @@
-const { listTenantMembers } = require("../services/tenant.service");
+const service = require("../services/tenant.service");
+const { objectId, parse, send } = require("../utils/workspaceApi");
+const { createTenantBody, addMemberBody, updateMemberRoleBody } = require("../validators/tenant.validator");
 
 function getCurrentTenant(req, res) {
   const { id, name, role } = req.tenant;
@@ -10,7 +12,7 @@ function getCurrentTenant(req, res) {
 }
 
 async function getCurrentMembers(req, res) {
-  const members = await listTenantMembers(req.tenant.id);
+  const members = await service.listTenantMembers(req.tenant.id);
   return res.set("Cache-Control", "no-store").json({
     success: true,
     message: "Team members retrieved.",
@@ -18,4 +20,21 @@ async function getCurrentMembers(req, res) {
   });
 }
 
-module.exports = { getCurrentTenant, getCurrentMembers };
+async function createTenant(req, res) {
+  const { name } = parse(createTenantBody, req.body);
+  return send(res, await service.createTenant(req.user.id, name), "Workspace created.", 201);
+}
+
+async function addMember(req, res) {
+  const member = await service.addMember(req.tenant, req.user.id, parse(addMemberBody, req.body));
+  return send(res, { member }, "Member added.", 201);
+}
+
+async function updateMemberRole(req, res) {
+  const userId = parse(objectId, req.params.userId);
+  const { role } = parse(updateMemberRoleBody, req.body);
+  const member = await service.updateMemberRole(req.tenant, userId, role);
+  return send(res, { member }, "Member role updated.");
+}
+
+module.exports = { getCurrentTenant, getCurrentMembers, createTenant, addMember, updateMemberRole };

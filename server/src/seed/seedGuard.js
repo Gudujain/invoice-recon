@@ -21,7 +21,7 @@ function getDatabaseName(uri) {
   }
 }
 
-async function connectSafely() {
+async function connectSafely({ confirmedDatabase } = {}) {
   dotenv.config({ path: path.resolve(__dirname, "../../.env"), quiet: true });
 
   const { NODE_ENV, ALLOW_SEED, MONGO_URI } = process.env;
@@ -38,6 +38,12 @@ async function connectSafely() {
   const dbName = getDatabaseName(MONGO_URI);
   if (!isSeedSafeDatabase(dbName)) {
     throw new Error("MONGO_URI must explicitly select an approved seed database.");
+  }
+  if (confirmedDatabase !== undefined && confirmedDatabase !== dbName) {
+    throw new Error("The confirmed database does not match the configured seed database.");
+  }
+  if (confirmedDatabase !== undefined && !["development", "test"].includes(NODE_ENV)) {
+    throw new Error("A confirmed seed requires NODE_ENV=development or test.");
   }
 
   const { connection } = mongoose;
