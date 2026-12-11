@@ -152,4 +152,37 @@ describe.skipIf(!process.env.MONGOD_BIN)("bank import, transactions and financia
     const result = await call("get", dashboard, token).expect(200);
     expect(result.body.data.transactions.incomingPaise).toBe("18014398509481982");
   });
+
+  it("reports three incoming transactions totaling ₹25,001 without paying the matching invoice", async () => {
+    const first = await createWorkspace("DashboardReviewA");
+    const second = await createWorkspace("DashboardReviewB");
+    const customer = await Customer.create({ tenantId: first.tenant._id, name: "Review customer" });
+    const invoice = await Invoice.create({
+      tenantId: first.tenant._id, customerId: customer._id, invoiceNumber: "REVIEW-1",
+      issueDate: "2026-11-01", dueDate: "2026-11-30", status: "unpaid",
+      subtotalPaise: 2500100, totalPaise: 2500100, paidPaise: 0
+    });
+    const before = await call("get", dashboard, first.token).expect(200);
+    expect(before.body.data.transactions).toEqual({ importedCount: 0, unmatchedCount: 0, incomingPaise: "0" });
+    await upload(txPath + "/import", second.token, csv("2026-11-05,R1,Other workspace,,40,credit")).expect(200);
+    const imported = await upload(txPath + "/import", first.token, csv(
+      "2026-11-05,R1,First review credit,,12500.50,credit",
+      "2026-11-06,R2,Second review credit,,12500,credit",
+      "2026-11-07,R3,Third review credit,,0.50,credit"
+    )).expect(200);
+    expect(imported.body.data.summary.imported).toBe(3);
+
+    const result = await call("get", dashboard, first.token).expect(200);
+    expect(result.body.data.invoices).toEqual({
+      issuedPaise: "2500100", paidPaise: "0", outstandingPaise: "2500100",
+      statuses: { unpaid: 1, partially_paid: 0, paid: 0 }
+    });
+    expect(result.body.data.invoices).toEqual(before.body.data.invoices);
+    expect(result.body.data.transactions).toEqual({ importedCount: 3, unmatchedCount: 3, incomingPaise: "2500100" });
+    expect(result.body.data.recentTransactions.map(({ bankReference }) => bankReference)).toEqual(["R3", "R2", "R1"]);
+    expect(await Invoice.findById(invoice._id).lean()).toMatchObject({ status: "unpaid", paidPaise: 0 });
+    const other = await call("get", dashboard, second.token).expect(200);
+    expect(other.body.data.transactions).toEqual({ importedCount: 1, unmatchedCount: 1, incomingPaise: "4000" });
+    expect(other.body.data.recentInvoices).toEqual([]);
+  });
 });
