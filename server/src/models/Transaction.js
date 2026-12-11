@@ -20,6 +20,16 @@ const transactionSchema = new mongoose.Schema({
   }
 }, { collection: "transactions", timestamps: true });
 
+transactionSchema.statics.statusForAllocation = function (amountPaise, allocatedPaise) {
+  if (allocatedPaise === 0) return "unmatched";
+  return allocatedPaise < amountPaise ? "partially_matched" : "matched";
+};
+
+transactionSchema.statics.availableForAllocation = function (transaction) {
+  if (transaction.type !== "credit" || transaction.status === "ignored") return 0;
+  return transaction.amountPaise - transaction.allocatedPaise;
+};
+
 transactionSchema.pre("validate", function () {
   const { amountPaise, allocatedPaise, status } = this;
   if (!Number.isSafeInteger(amountPaise) || amountPaise < 1 ||

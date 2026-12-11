@@ -48,9 +48,9 @@ export function RecordTable({ columns, children }) {
 export function Pagination({ page, totalPages, total, onPage }) {
   return (
     <nav aria-label="Pagination" className="flex flex-wrap items-center gap-3 text-sm">
-      <button className="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button>
+      <button type="button" className="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button>
       <span>Page {page} of {Math.max(1, totalPages)} · {total} records</span>
-      <button className="button" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>Next</button>
+      <button type="button" className="button" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>Next</button>
     </nav>
   )
 }

@@ -7,7 +7,7 @@ function publicTransaction(row) {
   const { _id, bankReference, transactionDate, description, counterparty, amountPaise, type,
     status, balancePaise, allocatedPaise, importBatchId, createdAt } = row;
   return { id: String(_id), bankReference, transactionDate, description, counterparty, amountPaise, type,
-    status, balancePaise, allocatedPaise, importBatchId, createdAt };
+    status, balancePaise, allocatedPaise, availablePaise: Transaction.availableForAllocation(row), importBatchId, createdAt };
 }
 
 function compareRow(row, existing) {

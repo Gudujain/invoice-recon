@@ -22,6 +22,7 @@ const invoiceQuery = z.strictObject({
   ...pagination,
   customerId: objectId.optional(),
   status: z.enum(INVOICE_STATUSES).optional(),
+  eligibleForAllocation: z.literal("true").optional(),
   from: day.optional(),
   to: day.optional()
 }).refine(({ from, to }) => !from || !to || from <= to, {

@@ -8,6 +8,7 @@ import { useMounted, useWorkspaceResource } from '../../hooks/useWorkspaceResour
 import { invoicesApi } from '../../services/workspaceResources.js'
 import { InvoiceStatus, Totals } from './InvoiceUI.jsx'
 import { hundredthsToDecimal, money } from './invoiceMoney.js'
+import AllocationHistory from '../allocations/AllocationHistory.jsx'
 
 const actions = {
   issue: { label: 'Mark as issued', title: 'Issue invoice?', detail: 'This invoice will be marked unpaid and its draft details will be locked.', notice: 'Invoice issued.' },
@@ -104,10 +105,10 @@ export default function InvoiceDetail() {
       </RecordTable> : <p>This invoice has recorded totals and no stored line items.</p>}
       <Totals invoice={invoice} />
       {invoice.notes && <section><h2 className="font-semibold">Notes</h2><p className="whitespace-pre-wrap break-words">{invoice.notes}</p></section>}
-      <section className="invoice-screen-only rounded-lg border border-slate-200 bg-white p-4">
-        <h2 className="font-semibold">Payment history</h2>
-        <p>Payment history will be available when payment allocation is connected.</p>
-      </section>
+      <AllocationHistory key={invoice.id} invoiceId={invoice.id} onReversed={() => {
+        setFeedback({ notice: 'Allocation reversed.' })
+        setRevision((version) => version + 1)
+      }} />
       {confirm && <ConfirmAction title={actions[confirm].title} description={actions[confirm].detail}
         pending={pending} onCancel={() => setConfirm(null)} onConfirm={act} />}
     </section>

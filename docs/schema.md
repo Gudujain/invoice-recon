@@ -245,12 +245,31 @@ in the same MongoDB transaction as the update. The proposed
 `match_review_events` collection would store `tenantId`, `matchReviewId`,
 `fromStatus`, `toStatus`, `userId`, `allocatedPaise`, `note`, and `createdAt`.
 
+## PaymentAllocation (implemented)
+
+One confirmed payment operation. Collection `payment_allocations`.
+References a tenant, transaction, invoice, and the user who performed it.
+The reference IDs, actor, positive safe-integer `amountPaise`, and
+`idempotencyKey` are immutable. `createdAt` records the allocation time.
+Status is `confirmed` or `reversed`. A reversal preserves the original
+operation and adds `reversal.userId`, `reversal.at`, and `reversal.reason`.
+
+- `{ tenantId: 1, idempotencyKey: 1 }` is unique for safe retries.
+- `{ tenantId: 1, invoiceId: 1, createdAt: -1, _id: -1 }` supports invoice history.
+- `{ tenantId: 1, transactionId: 1, createdAt: -1, _id: -1 }` supports bank history.
+
+Separate operations can reference the same transaction–invoice pair.
+MatchReview still represents the current decision on a pair. Existing
+invoice and bank amounts are retained. Any pre-M6 balances lack M6 history
+until a separate backfill is defined.
+
 ## Relationships and enforcement
 
 - User and Tenant have a many-to-many relationship through TenantMember. A
   person can be an admin in one tenant and an accountant in another.
-- Tenant directly owns TenantMember, Customer, Invoice, Transaction, and
-  MatchReview. Financial documents carry `tenantId` directly for scoped queries.
+- Tenant directly owns TenantMember, Customer, Invoice, Transaction,
+  MatchReview, and PaymentAllocation. Financial documents carry `tenantId`
+  directly for scoped queries.
 - Invoice references one Customer in the same tenant. MatchReview references
   one Invoice and one Transaction in the same tenant. Separate pair records
   support multiple candidates and splitting a payment across invoices.
@@ -263,13 +282,13 @@ in the same MongoDB transaction as the update. The proposed
   tenant-owned queries by `tenantId`, including reads by ID, mutations, and
   the initial aggregation match. Treat out-of-tenant references like missing
   records. Model-level immutability supplements authorization.
-- Each invoice's `paidPaise` and transaction's `allocatedPaise` must equal
-  the sum of `allocatedPaise` across its confirmed MatchReview records.
-  The future allocation service will confirm or reverse money across all
-  three documents in one MongoDB transaction. It must enforce idempotency,
-  concurrency protection, credit-only matching, eligible invoice states
-  (`unpaid` or `partially_paid`), and positive amounts within both remaining
-  balances. See [Database decisions](decisions.md).
+- M6 changes invoice `paidPaise` and transaction `allocatedPaise` by the
+  same amount in a MongoDB transaction with the PaymentAllocation write.
+  For records that start with zero payments or allocations, the amounts
+  equal the sum of confirmed operations. Reversal subtracts the same amount.
+  Available allocation balance is derived from the bank amount minus
+  allocated paise for eligible credits. Bank statement `balancePaise` keeps
+  its original meaning. [Database decisions](decisions.md)
 
 ## Source discrepancies to resolve before implementing examples
 

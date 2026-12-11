@@ -7,7 +7,7 @@ const { WorkspaceRequestError, literalRegex, listPage } = require("../utils/work
 
 function isOverdue({ status, dueDate }, now = new Date()) {
   const today = now.toISOString().slice(0, 10);
-  return ["unpaid", "partially_paid"].includes(status) && dueDate.toISOString().slice(0, 10) < today;
+  return Invoice.payableStatuses().includes(status) && dueDate.toISOString().slice(0, 10) < today;
 }
 
 function publicInvoice(invoice, customer) {
@@ -71,6 +71,10 @@ async function listInvoices(tenantId, query) {
   if (query.search) filter.invoiceNumber = literalRegex(query.search);
   if (query.customerId) filter.customerId = query.customerId;
   if (query.status) filter.status = query.status;
+  if (query.eligibleForAllocation) {
+    filter.status = { $in: Invoice.payableStatuses(), ...(query.status && { $eq: query.status }) };
+    filter.$expr = { $gt: ["$totalPaise", "$paidPaise"] };
+  }
   if (query.from || query.to) {
     filter.issueDate = {
       ...(query.from && { $gte: new Date(query.from) }),

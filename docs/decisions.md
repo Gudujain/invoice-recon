@@ -17,10 +17,14 @@ Invoice and Transaction status must agree with their payment amounts.
 MatchReview holds the current decision for a transaction-invoice pair. Future
 append-only audit events will preserve each historical decision.
 
-The future allocation service must update Invoice, Transaction, and MatchReview
-in one MongoDB transaction. It must enforce remaining balances and handle
-retries and concurrent allocations so a payment cannot be applied twice or
-exceed the available amount.
+Manual allocation updates Invoice, Transaction, and PaymentAllocation in
+one MongoDB transaction. PaymentAllocation records each operation so
+multiple payments and individual reversals can use the same pair.
+MatchReview keeps its existing unique pair constraint for review decisions.
+The service uses snapshot reads, MongoDB write conflict retries, and the
+unique tenant/key index. A successful key replay returns the original
+receipt even after reversal. History and detail reads report current state.
+Existing recorded balances carry forward without generating history.
 
 ## Tenant isolation
 
@@ -90,8 +94,8 @@ Issue maps draft to the canonical unpaid status and does not send email.
 Cancel applies to zero-paid draft or unpaid invoices. Delete applies only
 to zero-paid drafts. Guarded single-document mutations and optimistic
 draft saves protect against concurrent status changes. Allocation and
-payment history remain future modules. Their writes must coordinate
-invoice status and paid amounts with this policy.
+reversal use the same status conventions and update payment history with
+the current amounts.
 
 Pagination uses bounded offset queries with an ID tie-breaker. Escaped
 substring search can scan larger workspaces within the tenant scope. A
