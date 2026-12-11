@@ -46,6 +46,10 @@ const invoiceSchema = new mongoose.Schema({
 }, { collection: "invoices", timestamps: true, optimisticConcurrency: true });
 
 // For issued invoices with valid amounts. Lifecycle transitions are separate.
+invoiceSchema.statics.payableStatuses = function () {
+  return ["unpaid", "partially_paid"];
+};
+
 invoiceSchema.statics.statusForPayment = function (totalPaise, paidPaise) {
   if (paidPaise === 0) return "unpaid";
   return paidPaise < totalPaise ? "partially_paid" : "paid";
