@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const Invoice = require("../models/Invoice");
 const Transaction = require("../models/Transaction");
 const PaymentAllocation = require("../models/PaymentAllocation");
+const MatchReview = require("../models/MatchReview");
 const User = require("../models/User");
 const { WorkspaceRequestError, listPage } = require("../utils/workspaceApi");
 
@@ -44,7 +45,7 @@ async function updateBalances(invoice, transaction, amount, session) {
   await transaction.save({ session });
 }
 
-async function createAllocation(tenantId, userId, values, idempotencyKey) {
+async function createAllocation(tenantId, userId, values, idempotencyKey, onAllocated) {
   const { invoiceId, transactionId, amountPaise } = values;
   if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
     throw new WorkspaceRequestError(400, "Allocation amount must be a positive safe integer in paise.");
@@ -74,7 +75,9 @@ async function createAllocation(tenantId, userId, values, idempotencyKey) {
       await updateBalances(invoice, transaction, amountPaise, session);
       const record = new PaymentAllocation({ ...key, invoiceId, transactionId, amountPaise, allocatedByUserId: userId });
       await record.save({ session });
-      return allocationSummary(record);
+      const receipt = allocationSummary(record);
+      if (onAllocated) await onAllocated(receipt, session);
+      return receipt;
     });
   } catch (error) {
     // A concurrent request with the same key can reach the unique index after this snapshot started.
@@ -102,6 +105,8 @@ async function reverseAllocation(tenantId, userId, allocationId, reason) {
     record.status = "reversed";
     record.reversal = { userId, at: new Date(), reason };
     await record.save({ session });
+    await MatchReview.updateOne({ tenantId, allocationId: record._id, status: "confirmed" },
+      { $set: { status: "reversed" } }, { session });
     return allocationSummary(record);
   });
 }
