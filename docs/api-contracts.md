@@ -386,7 +386,7 @@ New or changed customer associations require an active customer in the same
 workspace. Existing references survive archival. `outstandingPaise` is zero
 for cancelled invoices and otherwise equals total minus paid. `overdue` is
 true after the UTC due day for `unpaid` or `partially_paid` invoices.
-Payment-related states are reserved for future allocation.
+Payment-related states are managed by the allocation service.
 
 ## Bank statements and transactions
 
@@ -470,3 +470,79 @@ invoices. Drafts and cancelled invoices are excluded from these calculations.
 credits, and `unmatchedCount` across workspace transactions. Aggregate amounts
 are decimal paise strings. `recentInvoices` and `recentTransactions` return up
 to five records each. Empty workspaces return zero totals and empty lists.
+
+## Manual payment allocation
+
+Use a workspace Bearer token. Owners and Admins can allocate and reverse.
+All active workspace members can read allocation history and balances.
+The API derives tenant and actor from authentication.
+
+### Find an eligible invoice and transaction balance
+
+- `GET /api/invoices?eligibleForAllocation=true&search=INV-2026&page=1&limit=10`
+  uses the existing invoice list. It filters to unpaid or partially paid
+  invoices with an outstanding balance and searches invoice numbers.
+- `GET /api/transactions/:id` exposes `amountPaise`, `allocatedPaise`, and
+  `availablePaise`. Debits and ignored transactions have zero available.
+
+### POST /api/allocations
+
+Send an `Idempotency-Key` header with 1–100 letters, digits, hyphens, or
+underscores. A UUID is suitable. Send the invoice ID, transaction ID, and
+positive safe-integer amount in paise.
+
+```json
+{
+  "invoiceId": "507f1f77bcf86cd799439011",
+  "transactionId": "507f1f77bcf86cd799439012",
+  "amountPaise": 600000
+}
+```
+
+HTTP 201 returns the receipt in the standard envelope.
+
+```json
+{
+  "success": true,
+  "message": "Payment allocated.",
+  "data": {
+    "allocation": {
+      "id": "507f1f77bcf86cd799439013",
+      "invoiceId": "507f1f77bcf86cd799439011",
+      "transactionId": "507f1f77bcf86cd799439012",
+      "allocatedByUserId": "507f1f77bcf86cd799439014",
+      "amountPaise": 600000,
+      "allocatedAt": "2026-11-20T12:00:00.000Z",
+      "status": "confirmed"
+    }
+  }
+}
+```
+
+A same-key replay with the same payload returns the original receipt,
+including after reversal. A changed payload with the same key returns 409.
+Read the invoice, transaction, or history for current balances and status.
+An ineligible record or an amount above either available balance returns
+409. Foreign or missing records return 404. Invalid input returns 400.
+
+### GET /api/allocations
+
+Supply exactly one parent ID, for example
+`?invoiceId=507f1f77bcf86cd799439011&page=1&limit=10`.
+The alternative filter is `transactionId`. The response is
+`data: { allocations, pagination }`, sorted newest first. History includes
+current status, invoice number, bank reference, and actor names when
+available. Reversed rows include `reversal: { userId, name, at, reason }`
+with the original amount and allocation date intact.
+
+### POST /api/allocations/:id/reverse
+
+Send `{"reason":"Applied to the wrong invoice"}`. The trimmed reason must
+contain at least five characters, including a letter or digit, and is
+limited to 300 characters. HTTP 200 returns the reversed allocation in
+`data.allocation`. Repeating a committed reversal returns 409 and applies
+no second balance change. Reversal is internal to this ledger.
+
+The existing dashboard uses current invoice payments and statuses after
+allocation or reversal. Imported incoming totals remain based on bank
+credits. Its unmatched count uses the `unmatched` status only.
