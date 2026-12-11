@@ -227,6 +227,8 @@ Collection `match_reviews`. Tenant-owned.
 - `decidedByUserId` — optional ObjectId, ref `User`, omitted while `pending`.
 - `decidedAt` — optional Date.
 - `reviewNote` — optional String, at most 300 characters.
+- `allocationId` — optional ObjectId linking the receipt for a confirmed or reversed review.
+- `ambiguous` — optional Boolean recording whether a candidate was close to the top score.
 - `createdAt`, `updatedAt` — automatic Date fields.
 
 Indexes
@@ -235,15 +237,12 @@ Indexes
 - `{ tenantId: 1, status: 1 }`.
 - `{ tenantId: 1, invoiceId: 1 }`.
 - `{ tenantId: 1, transactionId: 1 }`.
+- `{ tenantId: 1, allocationId: 1 }` — partial index for linked allocations.
 
-These records hold the current state of the pair. A `pending` pair may become
-`confirmed` or `rejected`. A `confirmed` pair may become `reversed`. A
-`rejected` or `reversed` pair may return to `pending` or `confirmed`. The
-latest decision replaces `decidedByUserId`, `decidedAt`, `reviewNote`, and
-`allocatedPaise`. Future append-only audit events will preserve each decision
-in the same MongoDB transaction as the update. The proposed
-`match_review_events` collection would store `tenantId`, `matchReviewId`,
-`fromStatus`, `toStatus`, `userId`, `allocatedPaise`, `note`, and `createdAt`.
+These records hold the state of one pair. A pending pair may become
+confirmed or rejected. A confirmed pair becomes reversed when its linked
+allocation is reversed. Repeat matching preserves all decided pairs.
+Reversal details and historical amounts are retained in PaymentAllocation.
 
 ## PaymentAllocation (implemented)
 

@@ -546,3 +546,30 @@ no second balance change. Reversal is internal to this ledger.
 The existing dashboard uses current invoice payments and statuses after
 allocation or reversal. Imported incoming totals remain based on bank
 credits. Its unmatched count uses the `unmatched` status only.
+
+## Matching and reconciliation
+
+All endpoints require an authenticated workspace. Owners and Admins write.
+Accountants can read. Tenant and reviewer come from the verified session.
+
+- `POST /api/reconciliation/run` accepts `{"transactionId":"507f1f77bcf86cd799439011"}`
+  or `{"limit":5}` for a recent batch (maximum ten). Returns
+  `data: { processed, candidates }` with counts of scored candidates.
+- `GET /api/reconciliation/reviews?transactionId=<id>&status=pending&page=1&limit=10`
+  returns `data: { transaction, reviews, pagination }`. Both transaction and
+  status filters are optional. Reviews contain score, reasons, ambiguity,
+  confidence, current invoice details, current maximum paise and stale state.
+- `POST /api/reconciliation/reviews/:id/confirm` accepts
+  `{"amountPaise":600000}` and returns `data: { allocation }`.
+  The same review and amount replay the original M6 receipt. An altered
+  amount or ineligible current balance returns 409.
+- `POST /api/reconciliation/reviews/:id/reject` accepts
+  `{"reason":"Different payer"}` and records the reviewer, date and reason.
+- `PATCH /api/reconciliation/transactions/:id/ignore` accepts
+  `{"ignored":true}` to ignore or `{"ignored":false}` to restore an
+  eligible unallocated credit.
+
+An authorized reviewer can select another invoice through the existing
+M6 allocation endpoint. Reverse a confirmed review's allocation through
+`POST /api/allocations/:id/reverse`. Its linked review becomes reversed
+in the same transaction.
