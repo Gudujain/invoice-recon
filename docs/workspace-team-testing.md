@@ -31,6 +31,9 @@ team writes, workspace creation and ownership transfer unspecified.
   non-owner between those roles.
 - **Admin** can view Team and add an Accountant.
 - **Accountant** can view customers and invoices.
+- **Owner and Admin** can view M10 Audit Logs. **Owner, Admin, and Accountant**
+  can view and download the same workspace financial reports. Reports are
+  financial read operations and exclude audit records and private notes.
 - **Owner and Admin** can also write financial records subject to the existing
   customer and invoice rules.
 - **All roles** are denied owner membership changes. Member removal, ownership

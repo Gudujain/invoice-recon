@@ -1,5 +1,8 @@
 # Invoice Recon
 
+M10 adds administrative audit history, financial reports, and filtered CSV
+downloads. See the [Day 6 guide](docs/reviews/day6-audit-logs-reports.md).
+
 M9 adds background bank imports and batch payment matching with job history.
 See the [Day 5 guide](docs/reviews/day5-background-jobs.md).
 M7–M8 adds rule-based payment suggestions and a human review workbench.
@@ -12,8 +15,8 @@ Invoice detail supports browser printing and Save as PDF.
 
 ## Run locally
 
-Install Node.js and npm. Use a development MongoDB instance. Registration and
-the auth seed require a replica set for transactions. Copy the root
+Install Node.js and npm. Use a development MongoDB replica set for
+registration, the auth seed, payments and job lifecycle auditing. Copy the root
 `.env.example` to `server/.env` if you do not have a local configuration.
 Set the development MongoDB URI and a private JWT signing secret of at least
 32 bytes. Vite defaults to `http://localhost:5000/api` for the API.

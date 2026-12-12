@@ -607,3 +607,58 @@ and results. Every route derives the tenant from the authenticated session.
 CSV bytes and internal error details are excluded from responses. Each
 execution checks the active user and their current workspace membership.
 A manual retry runs under the retrying Owner or Admin.
+
+## Audit logs
+
+`GET /api/audit-logs` requires an active Owner or Admin membership in the
+selected workspace. It accepts optional `action`, `resource`, `actor`
+(user ObjectId), `from`, `to`, `page`, and `limit`. Dates use
+`YYYY-MM-DD` with inclusive UTC days. Page defaults to 1 and limit to 20,
+with a maximum of 100 rows per page. Sort is newest first by
+`occurredAt` and then descending ID.
+
+The standard envelope returns `data.logs`, `data.pagination`, and
+`data.actions` (filter values with labels). A log includes ID, actor ID,
+current actor display name where available, role at authorization, executor
+(`user` or `worker`), action, safe description, resource and its ID,
+optional correlation ID, timestamp, and allowlisted metadata. Worker rows
+identify the worker as executor and the submitting or retrying member as
+actor. The role field can be absent for a legacy M9 job. Invalid filters
+return 400, missing or invalid authentication returns 401, and insufficient
+role returns 403. The API exposes no mutation or individual lookup routes.
+
+## Financial reports and CSV
+
+Owner, Admin, and Accountant can read reports and download the same
+workspace data. Dates are inclusive UTC days and accept open-ended
+ranges. All detail routes accept `page` (default 1) and `limit`
+(default 20, maximum 100). IDs and filter values are validated.
+
+- `GET /api/reports/summary` accepts `from` and `to` and returns
+  `data.invoices` and `data.transactions` totals. The dates scope invoice
+  issue dates and bank transaction dates independently.
+- `GET /api/reports/invoices` also accepts `customerId` and `status`.
+  Rows include invoice number, customer, dates and amounts. Issued totals
+  cover unpaid, partially paid and paid invoices. Draft and cancelled
+  rows can be viewed with zero report outstanding.
+- `GET /api/reports/customers` also accepts `customerId` and an issued
+  invoice `status`. It groups current issued, paid and outstanding
+  balances by customer. Customers are sorted by outstanding amount and ID.
+- `GET /api/reports/transactions` also accepts bank `type` (credit or
+  debit) and transaction `status`. Totals include imported credits and
+  debits, allocated and available credits, and state counts.
+- `GET /api/reports/allocations` also accepts `status` (confirmed or
+  reversed). The rows cover allocations created or reversed in the period.
+  Totals separately sum creation and reversal events in the period. Net
+  is created less reversed, and the status filter refers to current state.
+- Detail responses return `data.rows`, `data.pagination`, and `data.totals`
+  where applicable. Aggregated paise totals serialize as decimal strings.
+  Invoice, transaction and allocation rows sort by their primary date
+  and descending ID. The UI presents UTC dates and INR amounts.
+- `GET /api/reports/{invoices|customers|transactions|allocations}/export`
+  accepts the same report filters without pagination. On success it sends
+  `text/csv` with an attachment filename, INR values with two decimal
+  places, and at most 1,000 rows. Empty results include headings. A larger
+  result returns 422 and asks the caller to narrow its filters. Text
+  fields are quoted and spreadsheet formula prefixes are neutralized.
+  Exports omit bank references, descriptions, notes, and actor details.

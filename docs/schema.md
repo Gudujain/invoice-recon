@@ -319,3 +319,22 @@ until a separate backfill is defined.
   tenant/requester/type, and sparse timestamps for recovery and cleanup.
 - Redis holds execution state and a pointer to the MongoDB job. Its job ID
   is derived from the MongoDB ID and retry generation.
+- M10 stores `runAsRole` at job submission and manual retry for audit
+  attribution. Old records may lack this field. Execution still rechecks
+  membership.
+
+## AuditLog
+
+`audit_logs` stores immutable fields through the model and append-only
+access through the API. Each document has `tenantId`, `actorUserId`,
+`actorRole`, `executor`, `action`, `description`, `resource`,
+`resourceId`, `occurredAt`, optional `correlationId`, and optional
+typed `metadata`. Metadata permits resource IDs, predefined statuses and
+roles, safe failure categories, integer-paise amounts and bounded counts.
+Audit history starts at M10. Privileged database administrators can still
+change the underlying collection.
+
+Indexes lead with tenant ID. The base history index ends in
+`occurredAt: -1, _id: -1`, and the action, resource type, and actor indexes
+put that filter before the same sort keys. Allocations also have tenant
+indexes for creation and reversal dates to support reporting periods.

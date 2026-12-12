@@ -6,6 +6,7 @@ const app = require("../src/app");
 const User = require("../src/models/User");
 const Tenant = require("../src/models/Tenant");
 const TenantMember = require("../src/models/TenantMember");
+const AuditLog = require("../src/models/AuditLog");
 const { signToken, verifyToken } = require("../src/utils/jwt");
 
 const secret = "synthetic-test-key-for-local-verification-only";
@@ -192,6 +193,7 @@ it("keeps registration public and preserves the transaction and safe response", 
   const create = vi.spyOn(User, "create").mockResolvedValue([user]);
   vi.spyOn(Tenant, "create").mockResolvedValue([{ _id: firstTenant, name: "Example Business" }]);
   const membership = vi.spyOn(TenantMember, "create").mockResolvedValue([]);
+  const audit = vi.spyOn(AuditLog.prototype, "save").mockResolvedValue(undefined);
   const response = await request(app).post("/api/auth/register")
     .send({ ...credentials, name: "Example User", businessName: "Example Business" }).expect(201);
   expect(response.body).toEqual({
@@ -202,6 +204,7 @@ it("keeps registration public and preserves the transaction and safe response", 
   expect(membership).toHaveBeenCalledWith(
     [{ tenantId: firstTenant, userId, role: "owner", status: "active" }], { session }
   );
+  expect(audit).toHaveBeenCalledExactlyOnceWith({ session });
   expect(bcrypt.getRounds(create.mock.calls[0][0][0].passwordHash)).toBe(10);
   expect(session.withTransaction).toHaveBeenCalledOnce();
   expect(session.endSession).toHaveBeenCalledOnce();
