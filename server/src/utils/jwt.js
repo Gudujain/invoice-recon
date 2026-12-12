@@ -56,4 +56,4 @@ function verifyToken(token) {
   return payload;
 }
 
-module.exports = { signToken, verifyToken, InvalidTokenError };
+module.exports = { signToken, verifyToken, jwtSettings, InvalidTokenError };

@@ -1,8 +1,10 @@
 const { z } = require("zod");
 
-const registerSchema = z.object({
+const email = z.string().trim().toLowerCase().max(254).email();
+
+const registerSchema = z.strictObject({
   name: z.string().trim().min(2).max(100),
-  email: z.string().trim().toLowerCase().email(),
+  email,
   password: z.string()
     .min(8)
     .refine(
@@ -12,8 +14,8 @@ const registerSchema = z.object({
   businessName: z.string().trim().min(2).max(100)
 });
 
-const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email(),
+const loginSchema = z.strictObject({
+  email,
   password: z.string()
     .min(1)
     .refine(
