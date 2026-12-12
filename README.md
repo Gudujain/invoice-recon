@@ -1,5 +1,9 @@
 # Invoice Recon
 
+M12 packages the web app, API, worker, MongoDB replica set, and Redis for
+local development and CI. See the [deployment guide](docs/deployment.md)
+and [Day 8 review](docs/reviews/day8-docker-ci-deployment.md).
+
 M11 adds authentication request limits and improves browser session recovery.
 See the [Day 7 security and regression guide](docs/reviews/day7-testing-security-hardening.md).
 
@@ -16,7 +20,27 @@ A MERN workspace for invoices and payment reconciliation. Customer management,
 invoice drafts and issuance run through the selected workspace's permissions.
 Invoice detail supports browser printing and Save as PDF.
 
-## Run locally
+## Run with Docker
+
+Install Docker Engine or Docker Desktop with Linux containers and the
+Compose plugin. From the repository root, create a private local signing
+key and start the stack. Keep the Compose environment file for later runs
+so saved sessions can still use the same key.
+
+```powershell
+if (!(Test-Path .env.compose)) {
+  (Get-Content .env.compose.example) -replace '^JWT_SECRET=$', (
+    'JWT_SECRET=' + (node -p "require('node:crypto').randomBytes(48).toString('hex')")
+  ) | Set-Content .env.compose
+}
+docker compose --env-file .env.compose up --build --wait --wait-timeout 120
+```
+
+Visit [the local app](http://127.0.0.1:8080). Its API is available through
+the same origin. See the [operating commands](docs/deployment.md#local-compose)
+for logs, health, service restarts, and shutdown.
+
+## Run without application containers
 
 Install Node.js and npm. Use a development MongoDB replica set for
 registration, the auth seed, payments and job lifecycle auditing. Copy the root
