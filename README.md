@@ -1,5 +1,8 @@
 # Invoice Recon
 
+M11 adds authentication request limits and improves browser session recovery.
+See the [Day 7 security and regression guide](docs/reviews/day7-testing-security-hardening.md).
+
 M10 adds administrative audit history, financial reports, and filtered CSV
 downloads. See the [Day 6 guide](docs/reviews/day6-audit-logs-reports.md).
 
@@ -20,6 +23,12 @@ registration, the auth seed, payments and job lifecycle auditing. Copy the root
 `.env.example` to `server/.env` if you do not have a local configuration.
 Set the development MongoDB URI and a private JWT signing secret of at least
 32 bytes. Vite defaults to `http://localhost:5000/api` for the API.
+
+For production, set `CLIENT_URL` to the exact HTTPS frontend origin.
+Leave `TRUST_PROXY` empty for direct connections. Behind a trusted reverse
+proxy, list the proxy IPs or CIDR ranges explicitly and configure the proxy
+to replace or append trustworthy forwarding information. Login and
+registration have separate configurable limits in `.env.example`.
 
 ```powershell
 npm --prefix server ci

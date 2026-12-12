@@ -1,10 +1,10 @@
 
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext.jsx'
+import { useAuth } from '../context/useAuth.js'
 
 export default function Navbar({ title, menuOpen, onMenuToggle }) {
-  const { tenant, tenants, selectTenant, refreshTenants, role } = useAuth()
+  const { tenant, tenants, selectTenant, refreshTenants, role, logout } = useAuth()
   const navigate = useNavigate()
 
   const [dropdownOpen, setDropdownOpen] = useState(false)
@@ -135,6 +135,10 @@ export default function Navbar({ title, menuOpen, onMenuToggle }) {
       className="block rounded-lg border-t border-slate-200 px-3 py-3 text-sm font-semibold hover:bg-gray-50">
       Create workspace
     </Link>
+    <button type="button" onClick={() => { logout(); navigate('/login', { replace: true }) }}
+      className="block w-full rounded-lg border-t border-slate-200 bg-white p-3 text-left text-sm font-semibold hover:bg-slate-50">
+      Sign out
+    </button>
 
     {refreshing && <p role="status" className="px-3 py-2 text-sm text-gray-500">Refreshing workspaces…</p>}
 
