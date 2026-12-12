@@ -1,6 +1,7 @@
 const { Queue } = require("bullmq");
 const Redis = require("ioredis");
 const { once } = require("node:events");
+const { queueUri } = require("./runtime");
 
 const queueName = "workspace-jobs";
 const maxAttempts = 3;
@@ -9,7 +10,7 @@ let producer;
 let queue;
 
 function redisConnection(worker = false) {
-  const connection = new Redis(process.env.REDIS_URL || "redis://127.0.0.1:6379", {
+  const connection = new Redis(queueUri(), {
     connectTimeout: 1000,
     maxRetriesPerRequest: worker ? null : 0,
     enableOfflineQueue: worker,

@@ -1,6 +1,6 @@
 
 import axios from 'axios'
-import { getToken, removeToken } from '../utils/tokenStorage.js'
+import { getToken, invalidateSession } from '../utils/tokenStorage.js'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000/api' : '/api'),
@@ -9,6 +9,7 @@ const api = axios.create({
 
 // Attach JWT to authenticated requests.
 api.interceptors.request.use((config) => {
+  if (['/auth/login', '/auth/register'].includes(config.url)) return config
   const token = getToken()
 
   if (token) {
@@ -25,7 +26,7 @@ api.interceptors.response.use(
     const token = getToken()
     if (error.response?.status === 401 && token &&
         error.config?.headers.Authorization === `Bearer ${token}`) {
-      removeToken()
+      invalidateSession(token)
     }
 
     return Promise.reject(error)

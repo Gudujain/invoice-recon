@@ -1,13 +1,11 @@
 const mongoose = require("mongoose");
+const { databaseUri } = require("./runtime");
 
 const connectDB = async () => {
-  try {
-    await mongoose.connect(process.env.MONGO_URI);
-    console.log("MongoDB Connected Successfully!");
-  } catch (error) {
-    console.error("MongoDB Connection Failed:", error.message);
-    process.exit(1);
-  }
+  const uri = databaseUri();
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 }).catch(() => {
+    throw new Error("MongoDB connection failed. Check reachability and credentials.");
+  });
 };
 
 module.exports = connectDB;

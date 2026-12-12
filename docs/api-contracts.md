@@ -662,3 +662,27 @@ ranges. All detail routes accept `page` (default 1) and `limit`
   result returns 422 and asks the caller to narrow its filters. Text
   fields are quoted and spreadsheet formula prefixes are neutralized.
   Exports omit bank references, descriptions, notes, and actor details.
+
+## M11 HTTP and session behavior
+
+Login and registration use independent per-client quotas. Defaults are
+60 login and 20 registration requests per 15 minutes, including invalid
+requests. Over-limit requests return HTTP 429 with the standard error
+envelope, a `Retry-After` delay in seconds, and standard rate limit headers.
+Quotas are process-local. Client identity uses the socket by default.
+An explicitly configured `TRUST_PROXY` IP/CIDR list lets Express
+resolve the client through known proxies. The proxy must configure its
+forwarding headers correctly.
+
+Authentication bodies accept only documented fields. Email addresses are
+normalized and bounded to 254 characters. Passwords retain the 72-byte
+bcrypt limit. The API applies security headers, no-store caching, exact
+origin CORS, and a production HTTPS origin requirement. JSON and CSV body
+limits remain 384 KiB and 512 KiB, respectively.
+
+Identity and workspace tokens use HS256 and expire after one day. The
+service checks current active membership and role for workspace requests.
+The browser uses per-tab session storage and clears that tab on sign-out
+or a 401 for its current token. The logout endpoint remains stateless.
+A copy of a previously issued token may remain valid until expiry if
+the user and membership remain active.

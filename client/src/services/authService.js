@@ -43,8 +43,8 @@ export async function login({ email, password }) {
   }
 }
 
-export async function getTenants() {
-  const { data, status } = await api.get('/auth/tenants')
+export async function getTenants(signal) {
+  const { data, status } = await api.get('/auth/tenants', { signal })
 
   if (
     status !== 200 ||

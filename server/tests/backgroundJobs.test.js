@@ -21,6 +21,7 @@ const { startTestDatabase, createWorkspace } = require("./helpers/localWorkspace
 const { freePort, startTestRedis } = require("./helpers/localRedis");
 const { openBrowser } = require("./helpers/jobsBrowser");
 const { verifyAuditReportsBrowser } = require("./helpers/auditReportsBrowser");
+const { verifyReliabilityBrowser } = require("./helpers/reliabilityBrowser");
 
 const csv = (...rows) => ["date,reference,description,amount,type", ...rows].join("\n");
 const row = (reference, description = "Test payment") => `2026-12-02,${reference},${description},100.05,credit`;
@@ -392,5 +393,42 @@ describe.skipIf(!process.env.MONGOD_BIN || !process.env.REDIS_SERVER_BIN)("backg
       worker ||= startTestWorker();
       await verifyAuditReportsBrowser();
     }, 90000
+  );
+  it("drains an active import during graceful worker shutdown", async () => {
+    worker ||= startTestWorker();
+    const pause = Promise.withResolvers();
+    const checkpoint = Promise.withResolvers();
+    const update = BackgroundJob.updateOne.bind(BackgroundJob);
+    let closing;
+    const gate = vi.spyOn(BackgroundJob, "updateOne").mockImplementation(async (filter, changes, options) => {
+      if (changes.$max?.progress) {
+        checkpoint.resolve();
+        await pause.promise;
+      }
+      return update(filter, changes, options);
+    });
+    try {
+      const job = jobOf(await upload(csv(row("graceful-close"))).expect(202));
+      const outcome = await Promise.race([checkpoint.promise.then(() => "processing"), delay(7000, "timeout", { ref: false })]);
+      expect(outcome).toBe("processing");
+      const runtime = worker;
+      closing = stopWorker();
+      expect(jobOf(await call("get", root + "/" + job.id).expect(200)).status).toBe("processing");
+      pause.resolve();
+      await closing;
+      expect(runtime.worker.closed).toBe(true);
+      expect(await waitForJob(job.id)).toMatchObject({ attempts: 1, result: { summary: { imported: 1 } } });
+    } finally {
+      pause.resolve();
+      await closing;
+      gate.mockRestore();
+    }
+  }, 20000);
+
+  it.skipIf(!process.env.PLAYWRIGHT_CORE_PATH || !process.env.EDGE_BIN)(
+    "verifies onboarding, ambiguous matching and session recovery across Edge viewports", async () => {
+      worker ||= startTestWorker();
+      await verifyReliabilityBrowser();
+    }, 100000
   );
 });

@@ -1,6 +1,5 @@
-
-import { createContext, useContext, useEffect, useState } from 'react'
-import { getToken, setToken, removeToken } from '../utils/tokenStorage.js'
+import { useCallback, useEffect, useState } from 'react'
+import { getToken, setToken, removeToken, invalidateSession, onSessionInvalidated } from '../utils/tokenStorage.js'
 import {
   login as loginRequest,
   getTenants as getTenantsRequest,
@@ -8,8 +7,7 @@ import {
 } from '../services/authService.js'
 import api from '../api/axios.js'
 import { createTenant as createTenantRequest } from '../services/tenantService.js'
-
-const AuthContext = createContext(null)
+import { AuthContext } from './useAuth.js'
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -17,74 +15,78 @@ export function AuthProvider({ children }) {
   const [role, setRole] = useState(null)
   const [tenants, setTenants] = useState([])
   const [loading, setLoading] = useState(true)
+  const [restoreError, setRestoreError] = useState(false)
+  const [restoreAttempt, setRestoreAttempt] = useState(0)
 
+  const clearSession = useCallback(() => {
+    setUser(null)
+    setTenant(null)
+    setRole(null)
+    setTenants([])
+    setRestoreError(false)
+  }, [])
+
+  useEffect(() => onSessionInvalidated(clearSession), [clearSession])
   useEffect(() => {
+    const controller = new AbortController()
     async function restoreSession() {
       const token = getToken()
-
       if (!token) {
         setLoading(false)
         return
       }
 
       try {
-        const { data } = await api.get('/auth/me')
-
+        const { data } = await api.get('/auth/me', { signal: controller.signal })
+        if (controller.signal.aborted || getToken() !== token) return
         setUser(data.data.user)
         setTenant(data.data.tenant || null)
         setRole(data.data.role || null)
-
-        // Fetch all available workspaces even when a workspace
-        // is already selected. This keeps the dropdown populated
-        // after refreshing the browser.
         try {
-          const availableTenants = await getTenantsRequest()
-          setTenants(availableTenants)
+          const availableTenants = await getTenantsRequest(controller.signal)
+          if (!controller.signal.aborted && getToken() === token) setTenants(availableTenants)
         } catch {
-          setTenants([])
+          if (!controller.signal.aborted && getToken() === token) setTenants([])
         }
       } catch (error) {
-        if (
-          error.response?.status === 401 ||
-          error.response?.status === 403
-        ) {
-          removeToken()
-          setUser(null)
-          setTenant(null)
-          setRole(null)
-          setTenants([])
-        }
+        if (controller.signal.aborted || getToken() !== token) return
+        if ([401, 403].includes(error.response?.status)) invalidateSession(token)
+        else setRestoreError(true)
       } finally {
-        setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       }
     }
 
     restoreSession()
-  }, [])
+    return () => controller.abort()
+  }, [restoreAttempt])
+
+  function retryRestore() {
+    setRestoreError(false)
+    setLoading(true)
+    setRestoreAttempt((attempt) => attempt + 1)
+  }
 
   async function login(credentials) {
     const result = await loginRequest(credentials)
-
     setToken(result.token)
     setUser(result.user)
     setTenants(result.tenants || [])
     setTenant(null)
     setRole(null)
+    setRestoreError(false)
 
-    if (result.tenants?.length === 1) {
-      return selectTenant(result.tenants[0].tenantId)
-    }
-
+    if (result.tenants?.length === 1) return selectTenant(result.tenants[0].tenantId)
     return result
   }
 
   async function selectTenant(tenantId) {
+    const token = getToken()
     const result = await selectTenantRequest(tenantId)
-
+    if (getToken() !== token) throw new Error('The session changed. Select the workspace again.')
     setToken(result.token)
     setTenant(result.tenant)
     setRole(result.role)
-
     return result
   }
 
@@ -95,7 +97,9 @@ export function AuthProvider({ children }) {
     if (getToken() !== token) return
     setTenants(availableTenants)
     if (currentTenantId) {
-      setRole(availableTenants.find(({ tenantId }) => tenantId === currentTenantId)?.role ?? null)
+      const membership = availableTenants.find(({ tenantId }) => tenantId === currentTenantId)
+      setRole(membership?.role ?? null)
+      if (!membership) setTenant(null)
     }
   }
 
@@ -106,7 +110,6 @@ export function AuthProvider({ children }) {
     setToken(result.token)
     setTenant(result.tenant)
     setRole(result.role)
-    // Keep the confirmed workspace available even if the list refresh fails.
     setTenants((current) => [...current, {
       tenantId: result.tenant.id, name: result.tenant.name, role: result.role,
     }])
@@ -116,39 +119,15 @@ export function AuthProvider({ children }) {
 
   function logout() {
     removeToken()
-    setUser(null)
-    setTenant(null)
-    setRole(null)
-    setTenants([])
-  }
-
-  const value = {
-    user,
-    tenant,
-    role,
-    tenants,
-    loading,
-    isAuthenticated: Boolean(user),
-    login,
-    selectTenant,
-    refreshTenants,
-    createWorkspace,
-    logout,
+    clearSession()
   }
 
   return (
-    <AuthContext.Provider value={value}>
+    <AuthContext.Provider value={{
+      user, tenant, role, tenants, loading, restoreError, retryRestore,
+      isAuthenticated: Boolean(user), login, selectTenant, refreshTenants, createWorkspace, logout,
+    }}>
       {children}
     </AuthContext.Provider>
   )
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext)
-
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider.')
-  }
-
-  return context
 }
