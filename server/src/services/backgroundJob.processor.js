@@ -1,12 +1,13 @@
 const { randomUUID } = require("node:crypto");
 const { Worker, UnrecoverableError } = require("bullmq");
+const mongoose = require("mongoose");
 const BackgroundJob = require("../models/BackgroundJob");
 const User = require("../models/User");
 const { getMembership } = require("./tenant.service");
 const { processImport } = require("./transaction.service");
 const { runMatching } = require("./reconciliation.service");
 const { queueName, queuePrefix, redisConnection, maxAttempts } = require("../config/jobQueue");
-const { queueId, active, reconcileJobs } = require("./backgroundJob.service");
+const { queueId, active, reconcileJobs, auditJob, auditFailure } = require("./backgroundJob.service");
 const { WorkspaceRequestError } = require("../utils/workspaceApi");
 
 async function performJob(execution) {
@@ -28,8 +29,8 @@ async function performJob(execution) {
     return;
   }
   const owned = { ...identity, runToken };
-  async function update(changes) {
-    const result = await BackgroundJob.updateOne(owned, changes);
+  async function update(changes, session) {
+    const result = await BackgroundJob.updateOne(owned, changes, { session });
     if (!result.matchedCount) throw new Error("Execution superseded");
   }
   async function progress(done, total) {
@@ -54,17 +55,26 @@ async function performJob(execution) {
       }
       result = await runMatching(tenantId, { limit: record.limit }, progress);
     }
-    await update({
-      $set: { status: "completed", progress: 100, finishedAt: new Date(), result },
-      $unset: { csv: 1, nextCheckAt: 1, runToken: 1 }
+    await mongoose.connection.transaction(async (session) => {
+      await update({
+        $set: { status: "completed", progress: 100, finishedAt: new Date(), result },
+        $unset: { csv: 1, nextCheckAt: 1, runToken: 1 }
+      }, session);
+      const { imported, invalid, duplicates, skipped } = result.summary || {};
+      await auditJob(record, "job.completed", result.summary
+        ? { imported, invalid, duplicates, skipped }
+        : { processed: result.processed, candidates: result.candidates }, session, true);
     });
   } catch (error) {
     const invalidInput = error instanceof WorkspaceRequestError && error.status < 500 && error.status !== 409;
     if (error instanceof UnrecoverableError || invalidInput) {
       const reason = error.message === "authorization" ? "authorization" : "input";
-      await update({
-        $set: { status: "failed", finishedAt: new Date(), error: reason },
-        $unset: { csv: 1, nextCheckAt: 1, runToken: 1 }
+      await mongoose.connection.transaction(async (session) => {
+        await update({
+          $set: { status: "failed", finishedAt: new Date(), error: reason },
+          $unset: { csv: 1, nextCheckAt: 1, runToken: 1 }
+        }, session);
+        await auditFailure(record, reason, session);
       });
       throw new UnrecoverableError(reason);
     }

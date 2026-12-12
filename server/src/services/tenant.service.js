@@ -5,6 +5,7 @@ const TenantMember = require("../models/TenantMember");
 const User = require("../models/User");
 const { signToken } = require("../utils/jwt");
 const { WorkspaceRequestError } = require("../utils/workspaceApi");
+const audit = require("./audit.service");
 
 class TenantAccessError extends Error {
   constructor() {
@@ -39,6 +40,8 @@ async function createOwnedTenant(userId, name, session) {
   await TenantMember.create([{
     tenantId: tenant._id, userId, role: "owner", status: "active"
   }], { session });
+  await audit.record({ tenantId: tenant._id, actorUserId: userId, actorRole: "owner" },
+    "workspace.created", tenant._id, undefined, { session });
   return tenant;
 }
 
@@ -167,11 +170,11 @@ async function updateMemberRole(tenant, userId, role) {
   if (!user) throw new WorkspaceRequestError(404, "Active member not found.");
 
   const { matchedCount } = await TenantMember.updateOne(
-    { ...key, role: { $in: ["admin", "accountant"] } },
+    { ...key, role: membership.role },
     { $set: { role } }, { runValidators: true }
   );
   if (!matchedCount) throw new WorkspaceRequestError(409, "Membership changed. Refresh the team and try again.");
-  return publicMember(user, role);
+  return { member: publicMember(user, role), previousRole: membership.role };
 }
 
 module.exports = {

@@ -10,6 +10,8 @@ const dashboardRoutes = require("./routes/dashboard.routes");
 const allocationRoutes = require("./routes/allocation.routes");
 const reconciliationRoutes = require("./routes/reconciliation.routes");
 const jobRoutes = require("./routes/job.routes");
+const auditRoutes = require("./routes/audit.routes");
+const reportRoutes = require("./routes/report.routes");
 const { notFound, errorHandler } = require("./middleware/errorHandler");
 
 const app = express();
@@ -29,6 +31,8 @@ app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/allocations", allocationRoutes);
 app.use("/api/reconciliation", reconciliationRoutes);
 app.use("/api/jobs", jobRoutes);
+app.use("/api/audit-logs", auditRoutes);
+app.use("/api/reports", reportRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

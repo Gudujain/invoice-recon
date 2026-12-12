@@ -33,5 +33,7 @@ allocationSchema.pre("validate", async function () {
 allocationSchema.index({ tenantId: 1, idempotencyKey: 1 }, { unique: true });
 allocationSchema.index({ tenantId: 1, invoiceId: 1, createdAt: -1, _id: -1 });
 allocationSchema.index({ tenantId: 1, transactionId: 1, createdAt: -1, _id: -1 });
+allocationSchema.index({ tenantId: 1, createdAt: -1, _id: -1 });
+allocationSchema.index({ tenantId: 1, "reversal.at": 1 });
 
 module.exports = mongoose.model("PaymentAllocation", allocationSchema);
