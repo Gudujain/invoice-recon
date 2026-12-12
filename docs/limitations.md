@@ -1,0 +1,18 @@
+# Current limitations and deployment implications
+
+| Limitation and design rationale | Practical impact | Local demo | Hosted demo | Real financial use and possible next step |
+| --- | --- | --- | --- | --- |
+| Deterministic scoring keeps reasons inspectable. The search considers the latest 250 payable invoices, retains up to ten candidates per credit and caps background runs at 50 credits. | Older or weak-signal invoices can need manual lookup. | Show a human decision. | Same behavior. | Review matching coverage and add scalable candidate retrieval. |
+| Auth quotas use process-local storage for a single API instance. | Restart resets counters and multiple instances apply independent quotas. | Supported. | Use one instance or assess shared quota needs. | Validate a shared rate limiter before scaling. |
+| JWTs last one day and sign-out clears the browser tab. | A copied token can remain usable while valid and the account and membership stay active. | Supported. | Use synthetic accounts and trusted access. | Assess revocation and shorter sessions. |
+| Historical balances can predate allocation receipts. | Current balances and allocation event totals can differ legitimately. | Start with fresh fixtures. | Explain any seeded history. | Plan migration and reconciliation of opening balances. |
+| CSV insertion is row-oriented with stable batch identity. | A terminal failure can leave valid rows committed. Replays can skip duplicates, and job status alone does not establish row counts. | Use small fixtures and inspect results. | Same recovery requirement. | Define an operational partial-import policy and recovery checks. |
+| Matching recomputes current eligibility on retry. | Candidates can differ after intervening payments or status changes. | Expected. | Same behavior. | Document workflow and add snapshot semantics if required. |
+| Single-member MongoDB replica set enables transactions locally. | No redundant primary or failover. | Supported with a compatible Docker host. | Suitable for a disposable demonstration with explicit uptime expectations. | Use and test a resilient topology. |
+| M12 container execution was recorded on GitHub's Linux runner. Windows Docker Engine execution remains unverified. | Local Windows behavior depends on the installed engine and networking. | Run preflight first. | Validate on the target host. | Require target environment verification. |
+| Production TLS and hosted MongoDB and Redis have no verified deployment in this repository. | Trust boundaries, service access, and failover remain operational work. | Loopback Compose supports the demo. | Verify HTTPS, credentials and network policy before hosting. | Gate release on deployment and service verification. |
+| Backup and restore lack a verified production drill. Named volumes preserve files across restarts. | Volume loss can still lose data. | Use replaceable fixtures. | Keep demonstration data disposable. | Require tested backup, restore and retention procedures. |
+| Backend unit tests emit Mongoose `validateSync()` deprecation warnings. | Future Mongoose upgrades will require test updates. | Supported. | Supported. | Track the upgrade and rerun model tests. |
+| M9–M13 combined human sign-off is pending. | Automated checks cover selected behavior and recorded environments. | Use the documented fixture. | Review hosting prerequisites. | Require human sign-off and separate deployment approval. |
+
+[Matching source](../server/src/services/reconciliation.service.js) · [Job source](../server/src/services/backgroundJob.processor.js) · [API contracts](api-contracts.md) · [M12 results](reviews/day8-docker-ci-deployment.md) · [Combined review](reviews/m9-m13-final-combined-review.md)
