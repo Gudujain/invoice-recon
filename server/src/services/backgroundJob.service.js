@@ -1,5 +1,8 @@
 const { createHash, randomUUID } = require("node:crypto");
+const mongoose = require("mongoose");
 const BackgroundJob = require("../models/BackgroundJob");
+const Transaction = require("../models/Transaction");
+const audit = require("./audit.service");
 const { jobQueue, queueAvailable, maxAttempts } = require("../config/jobQueue");
 const { WorkspaceRequestError, listPage } = require("../utils/workspaceApi");
 
@@ -40,20 +43,36 @@ async function dispatchIfAvailable(job) {
   }
 }
 
-async function submit(tenantId, userId, type, requestKey, payload) {
+async function auditJob(job, action, metadata, session, worker = false) {
+  const { tenantId, runAsUserId, runAsRole, _id, type, generation, importBatchId } = job;
+  await audit.record({ tenantId, actorUserId: runAsUserId, actorRole: runAsRole }, action, _id,
+    { jobType: type, generation, batchId: importBatchId, ...metadata }, { session, worker, correlationId: _id });
+}
+
+async function auditFailure(job, reason, session) {
+  const partialImported = job.importBatchId && await Transaction.countDocuments({
+    tenantId: job.tenantId, importBatchId: job.importBatchId
+  }).session(session);
+  await auditJob(job, "job.failed", { failure: reason, partialImported }, session, true);
+}
+
+async function submit(tenantId, userId, type, requestKey, payload, actorRole) {
   const requestDigest = createHash("sha256").update(
     type === "import" ? payload.csv : String(payload.limit)
   ).digest("hex");
   const filter = { tenantId, requestedByUserId: userId, type, requestKey };
-  const now = new Date();
-  const values = { ...filter, ...payload, requestDigest, runAsUserId: userId, createdAt: now, updatedAt: now,
+  const values = { ...filter, ...payload, requestDigest, runAsUserId: userId, runAsRole: actorRole,
     ...(type === "import" && { importBatchId: randomUUID() }) };
   await BackgroundJob.init();
   let job;
   try {
-    job = await BackgroundJob.findOneAndUpdate(filter, { $setOnInsert: values }, {
-      upsert: true, returnDocument: "after", timestamps: false, setDefaultsOnInsert: true
-    }).lean();
+    job = await mongoose.connection.transaction(async (session) => {
+      const existing = await BackgroundJob.findOne(filter).session(session).lean();
+      if (existing) return existing;
+      const [created] = await BackgroundJob.create([values], { session });
+      await auditJob(created, "job.submitted", undefined, session);
+      return created;
+    });
   } catch (error) {
     if (error.code !== 11000) throw error;
     job = await BackgroundJob.findOne(filter).lean();
@@ -76,15 +95,19 @@ async function list(tenantId, query) {
   return { jobs: rows.map(publicJob), pagination };
 }
 
-async function retry(tenantId, userId, id) {
+async function retry(tenantId, userId, id, actorRole) {
   const now = new Date();
-  const job = await BackgroundJob.findOneAndUpdate({
-    tenantId, _id: id, status: "failed", retryUntil: { $gt: now }, generation: { $lt: maxManualRetries }
-  }, {
-    $set: { status: "queued", progress: 0, attempts: 0, nextCheckAt: now, runAsUserId: userId },
-    $inc: { generation: 1 },
-    $unset: { retryUntil: 1, error: 1, startedAt: 1, finishedAt: 1, runToken: 1 }
-  }, { returnDocument: "after" }).lean();
+  const job = await mongoose.connection.transaction(async (session) => {
+    const updated = await BackgroundJob.findOneAndUpdate({
+      tenantId, _id: id, status: "failed", retryUntil: { $gt: now }, generation: { $lt: maxManualRetries }
+    }, {
+      $set: { status: "queued", progress: 0, attempts: 0, nextCheckAt: now, runAsUserId: userId, runAsRole: actorRole },
+      $inc: { generation: 1 },
+      $unset: { retryUntil: 1, error: 1, startedAt: 1, finishedAt: 1, runToken: 1 }
+    }, { returnDocument: "after", session }).lean();
+    if (updated) await auditJob(updated, "job.retried", undefined, session);
+    return updated;
+  });
   if (!job) {
     await get(tenantId, id);
     throw new WorkspaceRequestError(409, "This job is no longer eligible for retry.");
@@ -107,10 +130,13 @@ async function reconcileJobs() {
     if (state === "failed") {
       const reason = ["authorization", "input"].includes(queued.failedReason) ? queued.failedReason : "processing";
       const retryable = reason === "processing" && job.generation < maxManualRetries;
-      await BackgroundJob.updateOne(filter, {
-        $set: { status: "failed", finishedAt: new Date(), error: reason,
-          ...(retryable && { retryUntil: new Date(Date.now() + retryWindow) }) },
-        $unset: { nextCheckAt: 1, runToken: 1, ...(!retryable && { csv: 1 }) }
+      await mongoose.connection.transaction(async (session) => {
+        const result = await BackgroundJob.updateOne(filter, {
+          $set: { status: "failed", finishedAt: new Date(), error: reason,
+            ...(retryable && { retryUntil: new Date(Date.now() + retryWindow) }) },
+          $unset: { nextCheckAt: 1, runToken: 1, ...(!retryable && { csv: 1 }) }
+        }, { session });
+        if (result.matchedCount) await auditFailure(job, reason, session);
       });
       continue;
     }
@@ -119,4 +145,4 @@ async function reconcileJobs() {
   }
 }
 
-module.exports = { submit, get, list, retry, reconcileJobs, queueId, active };
+module.exports = { submit, get, list, retry, reconcileJobs, queueId, active, auditJob, auditFailure };

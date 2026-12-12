@@ -4,6 +4,7 @@ const Transaction = require("../models/Transaction");
 const PaymentAllocation = require("../models/PaymentAllocation");
 const MatchReview = require("../models/MatchReview");
 const User = require("../models/User");
+const audit = require("./audit.service");
 const { WorkspaceRequestError, listPage } = require("../utils/workspaceApi");
 
 function allocationSummary(record, original = false) {
@@ -45,7 +46,7 @@ async function updateBalances(invoice, transaction, amount, session) {
   await transaction.save({ session });
 }
 
-async function createAllocation(tenantId, userId, values, idempotencyKey, onAllocated) {
+async function createAllocation(tenantId, userId, values, idempotencyKey, actorRole, { reviewId, onAllocated } = {}) {
   const { invoiceId, transactionId, amountPaise } = values;
   if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
     throw new WorkspaceRequestError(400, "Allocation amount must be a positive safe integer in paise.");
@@ -77,6 +78,14 @@ async function createAllocation(tenantId, userId, values, idempotencyKey, onAllo
       await record.save({ session });
       const receipt = allocationSummary(record);
       if (onAllocated) await onAllocated(receipt, session);
+      const alternative = !reviewId && await MatchReview.exists({
+        tenantId, transactionId, status: "pending", invoiceId: { $ne: invoiceId }
+      }).session(session);
+      const action = reviewId ? "match.confirmed" : alternative ? "match.overridden" : "payment.allocated";
+      const source = reviewId ? "match" : alternative ? "manual_override" : "manual";
+      await audit.record({ tenantId, actorUserId: userId, actorRole },
+        action, reviewId || record._id, { invoiceId, transactionId, amountPaise, source },
+        { session, correlationId: record._id });
       return receipt;
     });
   } catch (error) {
@@ -89,7 +98,7 @@ async function createAllocation(tenantId, userId, values, idempotencyKey, onAllo
   }
 }
 
-async function reverseAllocation(tenantId, userId, allocationId, reason) {
+async function reverseAllocation(tenantId, userId, allocationId, reason, actorRole) {
   return mongoose.connection.transaction(async (session) => {
     const record = await PaymentAllocation.findOne({ _id: allocationId, tenantId }).session(session);
     if (!record) throw new WorkspaceRequestError(404, "Allocation not found.");
@@ -105,8 +114,13 @@ async function reverseAllocation(tenantId, userId, allocationId, reason) {
     record.status = "reversed";
     record.reversal = { userId, at: new Date(), reason };
     await record.save({ session });
-    await MatchReview.updateOne({ tenantId, allocationId: record._id, status: "confirmed" },
+    const review = await MatchReview.findOneAndUpdate({ tenantId, allocationId: record._id, status: "confirmed" },
       { $set: { status: "reversed" } }, { session });
+    const actor = { tenantId, actorUserId: userId, actorRole };
+    const metadata = { invoiceId: record.invoiceId, transactionId: record.transactionId, amountPaise: record.amountPaise,
+      source: review ? "match" : "manual" };
+    await audit.record(actor, "payment.reversed", record._id, metadata, { session, correlationId: record._id });
+    if (review) await audit.record(actor, "match.reversed", review._id, metadata, { session, correlationId: record._id });
     return allocationSummary(record);
   });
 }

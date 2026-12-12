@@ -1,4 +1,5 @@
 const service = require("../services/transaction.service");
+const audit = require("../services/audit.service");
 const { transactionQuery } = require("../validators/transaction.validator");
 const { objectId, parse, send } = require("../utils/workspaceApi");
 
@@ -7,7 +8,11 @@ async function preview(req, res) {
 }
 
 async function confirm(req, res) {
-  return send(res, await service.processImport(req.tenant.id, req.body, true), "Bank statement import complete.");
+  const result = await service.processImport(req.tenant.id, req.body, true);
+  const { imported, invalid, duplicates, skipped } = result.summary;
+  await audit.record(audit.requestActor(req), "import.completed", req.tenant.id,
+    { batchId: result.importBatchId, imported, invalid, duplicates, skipped });
+  return send(res, result, "Bank statement import complete.");
 }
 
 async function list(req, res) {

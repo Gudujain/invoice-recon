@@ -6,6 +6,7 @@ const mongoose = require("mongoose");
 const request = require("supertest");
 const app = require("../src/app");
 const BackgroundJob = require("../src/models/BackgroundJob");
+const AuditLog = require("../src/models/AuditLog");
 const TenantMember = require("../src/models/TenantMember");
 const Transaction = require("../src/models/Transaction");
 const Customer = require("../src/models/Customer");
@@ -19,6 +20,7 @@ const { startWorker } = require("../src/services/backgroundJob.processor");
 const { startTestDatabase, createWorkspace } = require("./helpers/localWorkspace");
 const { freePort, startTestRedis } = require("./helpers/localRedis");
 const { openBrowser } = require("./helpers/jobsBrowser");
+const { verifyAuditReportsBrowser } = require("./helpers/auditReportsBrowser");
 
 const csv = (...rows) => ["date,reference,description,amount,type", ...rows].join("\n");
 const row = (reference, description = "Test payment") => `2026-12-02,${reference},${description},100.05,credit`;
@@ -106,6 +108,11 @@ describe.skipIf(!process.env.MONGOD_BIN || !process.env.REDIS_SERVER_BIN)("backg
       summary: { total: 4, valid: 2, invalid: 1, imported: 2, duplicates: 1, skipped: 2 }
     } });
     expect((await BackgroundJob.findById(first.id).select("+csv")).csv).toBeUndefined();
+    expect(await AuditLog.find({ tenantId: owner.tenant.id, correlationId: first.id }).sort({ occurredAt: 1 }).lean())
+      .toMatchObject([
+        { action: "job.submitted", executor: "user", actorRole: "owner", metadata: { jobType: "import" } },
+        { action: "job.completed", executor: "worker", metadata: { imported: 2, invalid: 1, duplicates: 1, skipped: 2 } }
+      ]);
     const again = jobOf(await upload(file).expect(202));
     expect((await waitForJob(again.id)).result.summary).toMatchObject({ imported: 0, duplicates: 3 });
     const independent = jobOf(await upload(file, admin).expect(202));
@@ -118,9 +125,9 @@ describe.skipIf(!process.env.MONGOD_BIN || !process.env.REDIS_SERVER_BIN)("backg
   it("retries transient completion-write failures, caps attempts, and accepts one concurrent manual retry", async () => {
     const original = BackgroundJob.updateOne.bind(BackgroundJob);
     let failures = 1;
-    const failCompletion = vi.spyOn(BackgroundJob, "updateOne").mockImplementation((filter, changes) => {
+    const failCompletion = vi.spyOn(BackgroundJob, "updateOne").mockImplementation((filter, changes, options) => {
       if (changes.$set?.status === "completed" && failures-- > 0) throw new Error("internal synthetic diagnostic");
-      return original(filter, changes);
+      return original(filter, changes, options);
     });
     try {
       const transient = jobOf(await upload(csv(row("transient"))).expect(202));
@@ -135,6 +142,14 @@ describe.skipIf(!process.env.MONGOD_BIN || !process.env.REDIS_SERVER_BIN)("backg
       expect(retries.map(({ status }) => status).sort()).toEqual([202, 409]);
       expect(await waitForJob(failure.id)).toMatchObject({ generation: 1, attempts: 1, result: { summary: { imported: 1 } } });
       expect(await Transaction.countDocuments({ tenantId: owner.tenant.id, bankReference: "failed" })).toBe(1);
+      const logs = await AuditLog.find({ tenantId: owner.tenant.id, correlationId: failure.id }).sort({ occurredAt: 1 }).lean();
+      expect(logs).toMatchObject([
+        { action: "job.submitted", metadata: { generation: 0 } },
+        { action: "job.failed", metadata: { generation: 0, failure: "processing", partialImported: 1 } },
+        { action: "job.retried", metadata: { generation: 1 } },
+        { action: "job.completed", metadata: { generation: 1, imported: 1 } }
+      ]);
+      expect(JSON.stringify(logs)).not.toContain("internal synthetic diagnostic");
     } finally {
       failCompletion.mockRestore();
     }
@@ -225,12 +240,12 @@ describe.skipIf(!process.env.MONGOD_BIN || !process.env.REDIS_SERVER_BIN)("backg
     expect((await Invoice.findById(review.invoiceId)).paidPaise).toBe(10005);
     const update = BackgroundJob.updateOne.bind(BackgroundJob);
     let rejectCompletion = true;
-    const checkpoint = vi.spyOn(BackgroundJob, "updateOne").mockImplementation((filter, changes) => {
+    const checkpoint = vi.spyOn(BackgroundJob, "updateOne").mockImplementation((filter, changes, options) => {
       if (rejectCompletion && changes.$set?.status === "completed") {
         rejectCompletion = false;
         throw new Error("synthetic matching checkpoint failure");
       }
-      return update(filter, changes);
+      return update(filter, changes, options);
     });
     try {
       const rerun = jobOf(await matching().expect(202));
@@ -274,7 +289,7 @@ describe.skipIf(!process.env.MONGOD_BIN || !process.env.REDIS_SERVER_BIN)("backg
       let pause = false;
       let failures = 0;
       const original = BackgroundJob.updateOne.bind(BackgroundJob);
-      const checkpoint = vi.spyOn(BackgroundJob, "updateOne").mockImplementation(async (filter, changes) => {
+      const checkpoint = vi.spyOn(BackgroundJob, "updateOne").mockImplementation(async (filter, changes, options) => {
         if (pause && changes.$max?.progress) {
           pause = false;
           await progressGate;
@@ -283,7 +298,7 @@ describe.skipIf(!process.env.MONGOD_BIN || !process.env.REDIS_SERVER_BIN)("backg
           failures--;
           throw new Error("Synthetic browser verification failure");
         }
-        return original(filter, changes);
+        return original(filter, changes, options);
       });
       const login = async (tab, account) => {
         await tab.goto(session.url + "/login");
@@ -371,5 +386,11 @@ describe.skipIf(!process.env.MONGOD_BIN || !process.env.REDIS_SERVER_BIN)("backg
         await session.close();
       }
     }, 75000
+  );
+  it.skipIf(!process.env.PLAYWRIGHT_CORE_PATH || !process.env.EDGE_BIN)(
+    "verifies the audit trail, report balances, CSV and permissions in headless Edge", async () => {
+      worker ||= startTestWorker();
+      await verifyAuditReportsBrowser();
+    }, 90000
   );
 });

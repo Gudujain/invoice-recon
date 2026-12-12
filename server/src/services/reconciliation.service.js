@@ -91,7 +91,7 @@ async function reviews(tenantId, { transactionId, status, page, limit }) {
   }) };
 }
 
-async function confirm(tenantId, userId, id, amountPaise) {
+async function confirm(tenantId, userId, id, amountPaise, actorRole) {
   const filter = { tenantId, _id: id };
   const review = await MatchReview.findOne(filter).lean();
   if (!review) throw new WorkspaceRequestError(404, "Review not found.");
@@ -101,13 +101,13 @@ async function confirm(tenantId, userId, id, amountPaise) {
   }
   return createAllocation(tenantId, userId, {
     invoiceId: String(review.invoiceId), transactionId: String(review.transactionId), amountPaise
-  }, "review:" + id, async (allocation, session) => {
+  }, "review:" + id, actorRole, { reviewId: id, async onAllocated(allocation, session) {
     const update = await MatchReview.updateOne({ ...filter, status: "pending" }, {
       $set: { status: "confirmed", allocationId: allocation.id, allocatedPaise: amountPaise,
         decidedAt: new Date(), decidedByUserId: userId }
     }, { session, runValidators: true });
     if (!update.modifiedCount) throw new WorkspaceRequestError(409, "This review is no longer pending.");
-  });
+  } });
 }
 
 async function reject(tenantId, userId, id, reason) {

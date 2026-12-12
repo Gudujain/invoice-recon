@@ -5,6 +5,7 @@ const schema = new Schema({
   tenantId: tenantIdField,
   requestedByUserId: { type: Schema.Types.ObjectId, ref: "User", required: true },
   runAsUserId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  runAsRole: { type: String, enum: ["owner", "admin"] },
   type: { type: String, enum: ["import", "matching"], required: true },
   requestKey: { type: String, required: true },
   requestDigest: { type: String, required: true },

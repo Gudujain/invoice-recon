@@ -31,3 +31,7 @@ test('rejects invalid quantities, invalid tax and aggregate overflow', () => {
     assert.equal(previewItems([{ ...base, ...fields }]), null)
   }
 })
+test('formats negative reconciliation totals exactly, including a net below one rupee', () => {
+  assert.equal(money('-5'), '-₹0.05')
+  assert.equal(money('-10005'), '-₹100.05')
+})

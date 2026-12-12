@@ -14,8 +14,10 @@ const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'IN
 
 export function money(paise) {
   const amount = BigInt(paise)
-  return rupees.formatToParts(amount / 100n)
-    .map((part) => part.type === 'fraction' ? String(amount % 100n).padStart(2, '0') : part.value)
+  const whole = amount < 0n && amount > -100n ? -0 : amount / 100n
+  const fraction = (amount < 0n ? -amount : amount) % 100n
+  return rupees.formatToParts(whole)
+    .map((part) => part.type === 'fraction' ? String(fraction).padStart(2, '0') : part.value)
     .join('')
 }
 

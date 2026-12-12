@@ -5,7 +5,7 @@ const { allocationBody, idempotencyKey, historyQuery, reversalBody } = require("
 async function create(req, res) {
   const key = parse(idempotencyKey, req.get("Idempotency-Key"));
   const input = parse(allocationBody, req.body);
-  const allocation = await allocations.createAllocation(req.tenant.id, req.user.id, input, key);
+  const allocation = await allocations.createAllocation(req.tenant.id, req.user.id, input, key, req.tenant.role);
   return send(res, { allocation }, "Payment allocated.", 201);
 }
 
@@ -17,7 +17,7 @@ async function list(req, res) {
 async function reverse(req, res) {
   const id = parse(objectId, req.params.id);
   const { reason } = parse(reversalBody, req.body);
-  const allocation = await allocations.reverseAllocation(req.tenant.id, req.user.id, id, reason);
+  const allocation = await allocations.reverseAllocation(req.tenant.id, req.user.id, id, reason, req.tenant.role);
   return send(res, { allocation }, "Allocation reversed.");
 }
 

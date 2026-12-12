@@ -23,6 +23,8 @@ import TransactionsPage from '../pages/transactions/TransactionsPage.jsx'
 import TransactionDetail from '../pages/transactions/TransactionDetail.jsx'
 import ReconciliationPage from '../pages/ReconciliationPage.jsx'
 import JobsPage from '../pages/JobsPage.jsx'
+import ReportsPage from '../pages/ReportsPage.jsx'
+import AuditLogsPage from '../pages/AuditLogsPage.jsx'
 
 const pages = [
   { path: '/dashboard', title: 'Dashboard', icon: '▦', group: 'Workspace' },
@@ -52,7 +54,7 @@ export const router = createBrowserRouter([
         children: [
           ...pages
             .filter(({ path }) =>
-              !['/login', '/audit-logs', '/settings', '/dashboard', '/customers', '/invoices', '/transactions', '/reconciliation', '/jobs'].includes(path)
+              !['/login', '/audit-logs', '/settings', '/dashboard', '/customers', '/invoices', '/transactions', '/reconciliation', '/jobs', '/reports'].includes(path)
             )
             .map(({ path, title, icon }) => ({
               path,
@@ -66,6 +68,7 @@ export const router = createBrowserRouter([
               { path: '/dashboard', handle: { title: 'Dashboard' }, element: <Dashboard /> },
               { path: '/reconciliation', handle: { title: 'Reconciliation' }, element: <ReconciliationPage /> },
               { path: '/jobs', handle: { title: 'Job history' }, element: <JobsPage /> },
+              { path: '/reports', handle: { title: 'Reports' }, element: <ReportsPage /> },
             ],
           },
           {
@@ -123,7 +126,8 @@ export const router = createBrowserRouter([
               {
                 path: '/audit-logs',
                 handle: { title: 'Audit Logs' },
-                element: <PlaceholderPage title="Audit Logs" icon="≡" />,
+                element: <WorkspaceOutlet />,
+                children: [{ index: true, element: <AuditLogsPage /> }],
               },
               {
                 path: '/settings',
