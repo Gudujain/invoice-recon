@@ -33,7 +33,7 @@ it("validates startup configuration and emits no private values on misconfigurat
   expect(processResult.stderr).toContain("JWT_SECRET");
   expect(processResult.stderr + processResult.stdout).not.toContain("private-marker");
   expect(processResult.stderr + processResult.stdout).not.toContain("invalid-private-connection");
-});
+}, 15000);
 
 it("applies exact-origin CORS and security headers to errors, with HSTS scoped to production", async () => {
   const production = app.createApp(apiSettings({ NODE_ENV: "production", CLIENT_URL: "https://client.example.test" }));

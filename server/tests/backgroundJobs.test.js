@@ -1,5 +1,5 @@
 const { randomUUID } = require("node:crypto");
-const { fork } = require("node:child_process");
+const { fork, spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { setTimeout: delay } = require("node:timers/promises");
 const mongoose = require("mongoose");
@@ -431,4 +431,41 @@ describe.skipIf(!process.env.MONGOD_BIN || !process.env.REDIS_SERVER_BIN)("backg
       await verifyReliabilityBrowser();
     }, 100000
   );
+
+  it("exposes worker readiness through the real worker entry point and marks a Redis outage", async () => {
+    const healthPort = await freePort();
+    const child = spawn(process.execPath, [require.resolve("../src/worker")], {
+      env: { ...process.env, WORKER_HEALTH_PORT: String(healthPort),
+        MONGO_URI: `mongodb://127.0.0.1:${mongoose.connection.port}/background_jobs_test?replicaSet=invoice-recon-test` },
+      windowsHide: true
+    });
+    const exited = once(child, "close");
+    child.stdout.resume();
+    child.stderr.resume();
+    const url = "http://127.0.0.1:" + healthPort + "/health";
+    async function expectReadiness(status, available) {
+      const deadline = Date.now() + 10000;
+      do {
+        const response = await fetch(url, { signal: AbortSignal.timeout(2500) }).catch(() => null);
+        if (response?.status === status) {
+          expect(response.headers.get("cache-control")).toBe("no-store");
+          expect(await response.json()).toEqual({ available });
+          return;
+        }
+        await delay(100);
+      } while (Date.now() < deadline);
+      throw new Error("Worker health did not reach " + status);
+    }
+    try {
+      await expectReadiness(200, true);
+      await redis.stop();
+      redis = undefined;
+      await expectReadiness(503, false);
+      redis = await startTestRedis(port);
+      await expectReadiness(200, true);
+    } finally {
+      child.kill();
+      await exited;
+    }
+  }, 30000);
 });
