@@ -20,7 +20,7 @@ function validate({ name, businessName, email, password, confirmPassword }) {
   if (businessName.length < 2 || businessName.length > 100) {
     errors.businessName = 'Enter 2 to 100 characters.'
   }
-  if (!emailPattern.test(email)) errors.email = 'Enter a valid email address.'
+  if (email.length > 254 || !emailPattern.test(email)) errors.email = 'Enter a valid email address.'
   if (password.length < 8) errors.password = 'Enter at least 8 characters.'
   if (new TextEncoder().encode(password).length > 72) errors.password = 'Use up to 72 UTF-8 bytes.'
   if (!confirmPassword) errors.confirmPassword = 'Confirm your password.'
@@ -30,6 +30,9 @@ function validate({ name, businessName, email, password, confirmPassword }) {
 
 function registrationError(error) {
   const { status, data } = error.response ?? {}
+  if (status === 429) {
+    return { fieldErrors: {}, message: data?.message || 'Too many registration requests. Try again later.' }
+  }
   if (status === 400 || status === 409) {
     const fieldErrors = {}
     if (status === 400 && Array.isArray(data?.errors)) {

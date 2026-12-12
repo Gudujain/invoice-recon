@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useAuth } from '../../context/AuthContext.jsx'
+import { useAuth } from '../../context/useAuth.js'
 import { Field } from '../../components/resources/ResourceUI.jsx'
 import { inputClass, requestError } from '../../components/resources/resourceForm.js'
 import ErrorState from '../../components/ErrorState.jsx'
