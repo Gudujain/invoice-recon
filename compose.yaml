@@ -1,0 +1,123 @@
+name: invoice-recon
+
+x-backend: &backend
+  image: ${COMPOSE_PROJECT_NAME:-invoice-recon}-backend:local
+  build: ./server
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 35s
+
+x-runtime: &runtime
+  NODE_ENV: development
+  MONGO_URI: mongodb://mongo:27017/invoice_recon_local?replicaSet=rs0
+  REDIS_URL: redis://redis:6379
+  REDIS_JOB_PREFIX: ${REDIS_JOB_PREFIX:-invoice-recon-local}
+
+x-mongo-ready: &mongo-ready
+  mongo:
+    condition: service_healthy
+  mongo-init:
+    condition: service_completed_successfully
+
+services:
+  frontend:
+    build: ./client
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
+    networks:
+      edge:
+        ipv4_address: ${PROXY_IP:-172.31.239.10}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    <<: *backend
+    environment:
+      <<: *runtime
+      PORT: "5000"
+      CLIENT_URL: http://127.0.0.1:${FRONTEND_PORT:-8080}
+      TRUST_PROXY: ${PROXY_IP:-172.31.239.10}
+      JWT_SECRET: ${JWT_SECRET:?Set a private local JWT_SECRET of at least 32 bytes}
+      JWT_EXPIRES_IN: 1d
+      AUTH_RATE_WINDOW_MS: ${AUTH_RATE_WINDOW_MS:-900000}
+      AUTH_LOGIN_LIMIT: ${AUTH_LOGIN_LIMIT:-60}
+      AUTH_REGISTER_LIMIT: ${AUTH_REGISTER_LIMIT:-20}
+    depends_on: *mongo-ready
+    networks: [edge, data]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  worker:
+    <<: *backend
+    command: ["node", "src/worker.js"]
+    environment:
+      <<: *runtime
+      WORKER_HEALTH_PORT: "5001"
+    depends_on:
+      <<: *mongo-ready
+      redis:
+        condition: service_healthy
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  mongo:
+    image: mongo:7.0.24
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "mongosh", "mongodb://127.0.0.1:27017/?directConnection=true&serverSelectionTimeoutMS=1500", "--quiet", "--eval", "quit(db.hello().isWritablePrimary ? 0 : 1)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  mongo-init:
+    image: mongo:7.0.24
+    entrypoint: ["mongosh", "--nodb", "--quiet", "/init/replica.js"]
+    depends_on:
+      mongo:
+        condition: service_started
+    volumes:
+      - ./docker/mongo-init.js:/init/replica.js:ro
+    networks: [data]
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${PROXY_SUBNET:-172.31.239.0/24}
+  data:
+    internal: true
+
+volumes:
+  mongo-data:
+  redis-data:
