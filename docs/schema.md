@@ -303,3 +303,19 @@ until a separate backfill is defined.
   implementing the query tests.
 - The field definitions require email validation but give no exact email regex.
   Agree on a shared pattern before implementing the models.
+
+## BackgroundJob
+
+- The immutable tenant ID scopes history and lookup. The job stores its type,
+  original requester, execution actor, request UUID and input digest.
+- MongoDB tracks application-visible status, progress, start and finish times,
+  replay generation, attempts, a safe error code and count-only results.
+  The temporary execution token guards progress and terminal writes.
+- Import input is a private Buffer of up to 512 KiB and a stable batch UUID.
+  Successful or permanently failed jobs lose the Buffer immediately when
+  their terminal state is persisted. A recoverable failure retains input
+  for up to 24 hours, with deletion by the running worker's recovery pass.
+- Indexes cover tenant history ordered by creation, unique request keys per
+  tenant/requester/type, and sparse timestamps for recovery and cleanup.
+- Redis holds execution state and a pointer to the MongoDB job. Its job ID
+  is derived from the MongoDB ID and retry generation.

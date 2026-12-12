@@ -573,3 +573,37 @@ An authorized reviewer can select another invoice through the existing
 M6 allocation endpoint. Reverse a confirmed review's allocation through
 `POST /api/allocations/:id/reverse`. Its linked review becomes reversed
 in the same transaction.
+
+## Background jobs
+
+The UI uses these routes for confirmed CSV imports and recent matching
+batches. Preview stays at `POST /api/transactions/import/preview`.
+Existing synchronous callers can continue using their endpoints.
+
+- `POST /api/jobs/import` accepts raw UTF-8 `text/csv` up to 512 KiB and
+  1,000 records and validates its structure before accepting work.
+- `POST /api/jobs/matching` accepts `{"limit":10}`. The limit defaults to
+  ten and supports 1–50 credits.
+- Both submissions require a UUID `Idempotency-Key` header. A repeat with
+  the same requester, workspace, type, key and input returns the same job.
+  Using the key with different input returns 409. HTTP 202 returns
+  `data.job` and represents acceptance even when MongoDB is holding the
+  request until Redis becomes available.
+- `GET /api/jobs?page=1&limit=20` returns `data.jobs` and `data.pagination`
+  for the active workspace, newest first. Limit accepts 1–100.
+- `GET /api/jobs/:id` returns `data.job` with status, percentage, attempts
+  for the current generation, timestamps, and any terminal result or safe
+  error. Import results contain row counts and the batch UUID when rows
+  were imported. Matching results contain `processed` and `candidates`.
+- `POST /api/jobs/:id/retry` returns HTTP 202 and `data.job`. One manual
+  retry is available within 24 hours of a recoverable terminal failure.
+  Concurrent requests race on an atomic update. Ineligible retries return
+  409. Jobs in other workspaces return 404.
+- `GET /api/health/queue` returns `{ "available": true }` when Redis
+  responds and HTTP 503 with `{ "available": false }` otherwise.
+
+Owner and Admin may submit and retry jobs. Accountant can read history
+and results. Every route derives the tenant from the authenticated session.
+CSV bytes and internal error details are excluded from responses. Each
+execution checks the active user and their current workspace membership.
+A manual retry runs under the retrying Owner or Admin.

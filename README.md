@@ -1,5 +1,7 @@
 # Invoice Recon
 
+M9 adds background bank imports and batch payment matching with job history.
+See the [Day 5 guide](docs/reviews/day5-background-jobs.md).
 M7–M8 adds rule-based payment suggestions and a human review workbench.
 See the [Day 4 guide](docs/reviews/day4-matching-review-workbench.md) and
 [combined M6–M8 checklist](docs/reviews/m6-m8-combined-review.md).
@@ -24,11 +26,27 @@ npm --prefix server run dev
 npm --prefix client run dev
 ```
 
+Run Redis 7 locally for background jobs. With Docker available, start Redis
+bound to loopback. Set the same `REDIS_URL` and `REDIS_JOB_PREFIX` for the API
+and worker, and give each development environment its own prefix.
+
+```powershell
+docker run --rm --name invoice-recon-redis -p 127.0.0.1:6379:6379 -v invoice-recon-redis:/data redis:7-alpine redis-server --appendonly yes --maxmemory-policy noeviction
+# In another terminal, after configuring server/.env
+npm --prefix server run worker
+```
+
+`GET /api/health/queue` checks Redis connectivity. The API can persist new
+job requests during a Redis outage. The worker queues them when Redis returns.
+[Redis Windows setup](https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/install-redis-on-windows/)
+
 ## Test
 
 ```powershell
 # Optional for the isolated MongoDB integration suites
 $env:MONGOD_BIN = 'C:\path\to\mongod.exe'
+# Optional for M9 integration. The suite starts its own loopback Redis process.
+$env:REDIS_SERVER_BIN = 'C:\path\to\redis-server.exe'
 npm --prefix server test
 npm --prefix client test
 npm --prefix client run lint

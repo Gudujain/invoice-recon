@@ -17,12 +17,14 @@ function compareRow(row, existing) {
   return { ...row, state: "invalid", errors: ["Reference matches a transaction with different details."] };
 }
 
-async function classifyImport(tenantId, csv) {
+async function classifyImport(tenantId, csv, importBatchId) {
   const rows = parseBankCsv(csv);
   const references = rows.filter(({ transaction }) => transaction).map(({ transaction }) => transaction.bankReference);
   const stored = await Transaction.find({ tenantId, bankReference: { $in: references } })
-    .select("bankReference transactionDate description amountPaise type counterparty").lean();
-  const byReference = new Map(stored.map((item) => [item.bankReference, item]));
+    .select("bankReference transactionDate description amountPaise type counterparty importBatchId").lean();
+  const byReference = new Map(stored
+    .filter((item) => !importBatchId || item.importBatchId !== importBatchId)
+    .map((item) => [item.bankReference, item]));
   return rows.map((row) => {
     if (row.state !== "ready") return row;
     const { bankReference } = row.transaction;
@@ -48,12 +50,18 @@ async function insertRow(tenantId, row, importBatchId) {
   }
   const existing = await Transaction.findOne(key).lean();
   if (!existing) throw new WorkspaceRequestError(409, "A transaction changed during import. Retry the same CSV.");
+  if (existing.importBatchId === importBatchId &&
+      transactionSignature(existing) === transactionSignature(row.transaction)) {
+    return { ...row, state: "imported" };
+  }
   return compareRow(row, existing);
 }
 
-async function processImport(tenantId, csv, confirm) {
-  const rows = await classifyImport(tenantId, csv);
-  const importBatchId = confirm ? randomUUID() : undefined;
+async function processImport(tenantId, csv, confirm, {
+  importBatchId = confirm ? randomUUID() : undefined,
+  progress = async () => {}
+} = {}) {
+  const rows = await classifyImport(tenantId, csv, importBatchId);
   if (confirm) {
     // The compound unique index is the final concurrency guard.
     await Transaction.init();
@@ -64,6 +72,7 @@ async function processImport(tenantId, csv, confirm) {
       const failed = results.find(({ status }) => status === "rejected");
       if (failed) throw failed.reason;
       results.forEach(({ value }, offset) => { rows[index + offset] = value; });
+      await progress(Math.min(index + 20, rows.length), rows.length);
     }
   }
 
