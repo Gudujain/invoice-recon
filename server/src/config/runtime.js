@@ -87,4 +87,8 @@ function validateAuthSettings() {
   }
 }
 
-module.exports = { apiSettings, databaseUri, queueUri, validateAuthSettings, ConfigurationError };
+function workerHealthPort(env = process.env) {
+  return env.WORKER_HEALTH_PORT === undefined ? undefined : integer(env, "WORKER_HEALTH_PORT", 5001, 65535);
+}
+
+module.exports = { apiSettings, databaseUri, queueUri, validateAuthSettings, workerHealthPort, ConfigurationError };

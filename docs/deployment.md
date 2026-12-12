@@ -1,0 +1,192 @@
+# Deployment preparation
+
+The local stack is for synthetic data and uses Docker Engine with Linux
+containers and Compose v2. Node.js 24 is required on the host only for
+generating a key with the example command and running optional host tests.
+
+```mermaid
+flowchart LR
+  Browser -->|HTTP on loopback or production HTTPS| Nginx[Frontend and reverse proxy]
+  Nginx -->|Private /api| API[Express API]
+  API --> Mongo[(MongoDB replica set)]
+  API -->|BullMQ job ID| Redis[(Redis)]
+  Redis --> Worker[Independent BullMQ worker]
+  Worker --> Mongo
+```
+
+## Local Compose
+
+From the repository root, create an ignored `.env.compose` and generate a
+private signing key once. Keep the file outside version control. For a
+shell other than PowerShell, copy the template and populate `JWT_SECRET`
+with the output of the same Node command, without putting the value in
+source control.
+
+```powershell
+if (!(Test-Path .env.compose)) {
+  (Get-Content .env.compose.example) -replace '^JWT_SECRET=$', (
+    'JWT_SECRET=' + (node -p "require('node:crypto').randomBytes(48).toString('hex')")
+  ) | Set-Content .env.compose
+}
+docker compose --env-file .env.compose config --quiet
+docker compose --env-file .env.compose up --build --wait --wait-timeout 120
+docker compose --env-file .env.compose ps --all
+docker compose --env-file .env.compose logs -f api worker
+Invoke-RestMethod http://127.0.0.1:8080/healthz
+Invoke-RestMethod http://127.0.0.1:8080/api/health
+Invoke-RestMethod http://127.0.0.1:8080/api/health/queue
+docker compose --env-file .env.compose restart worker
+docker compose --env-file .env.compose stop
+docker compose --env-file .env.compose down
+```
+
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080). Register a synthetic
+workspace through the normal UI. Compose publishes only Nginx on host
+loopback. `down` removes the containers and network and retains the named
+MongoDB and Redis volumes.
+
+To reset a **disposable synthetic project**, verify its name with
+`docker compose ls` and check its services with `docker compose -p <name>
+--env-file .env.compose ps --all`. Then run
+`docker compose -p <name> --env-file .env.compose down --volumes` only after
+confirming the selected project can lose all its local data.
+
+### Run the isolated smoke test
+
+Use a separate synthetic project with the default development stack
+stopped, or configure a different proxy subnet and address. Start from
+the repository root.
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = 'm12-smoke-local'
+$env:FRONTEND_PORT = '18080'
+$env:AUTH_LOGIN_LIMIT = '12'
+$env:JWT_SECRET = node -p "require('node:crypto').randomBytes(48).toString('hex')"
+docker compose up --build --wait --wait-timeout 120
+node scripts/compose-smoke.cjs
+docker compose down
+```
+
+For the optional browser part, set `PLAYWRIGHT_CORE_PATH` to the installed
+`playwright-core` directory and `BROWSER_BIN` to an installed Edge or Chrome
+executable before running the script. GitHub Actions supplies both.
+
+## Containers, networks and health
+
+- **Frontend.** A Vite production build goes into the unprivileged Nginx
+  image. The browser uses `/api` on the same origin. React Router paths fall
+  back to `index.html`. The shell revalidates, and hashed assets cache for a
+  year. API responses retain their upstream no-store policy.
+- **API and worker.** Both use the same non-root Node 24 image and lockfile
+  with production dependencies. Their exec-form commands are
+  `node src/server.js` and `node src/worker.js`. The worker command outside
+  containers remains `npm --prefix server run worker`. Compose enables a
+  minimal init process and allows 35 seconds for shutdown.
+- **MongoDB.** The local image uses MongoDB 7.0.24 and a one-member
+  replica set, `rs0`. The initializer uses the internal hostname
+  `mongo:27017`, checks for prior configuration, and initializes a fresh
+  data volume. The MongoDB health check waits for a writable primary.
+  A single member supports transactions for the demo. Production
+  availability requires a separate database choice.
+- **Redis.** A Redis 7.4 service stores AOF data on a named volume. The
+  `noeviction` policy protects BullMQ keys from eviction. The API can keep
+  persisting job requests in MongoDB while Redis is unavailable. The
+  running worker restores dispatch after Redis returns.
+- **Proxy trust.** Nginx is the only trusted local forwarder. Compose
+  assigns its exact address on the edge network and configures Express to
+  trust that address. Nginx replaces the incoming forwarding headers with
+  the peer address and scheme, and caps request bodies at 512 KiB. Express
+  keeps its stricter JSON limit and existing CSV record validation.
+- **Readiness.** Nginx `/healthz` confirms the web server responds.
+  Express `/api/health` reports MongoDB readiness, and
+  `/api/health/queue` reports Redis reachability independently.
+  The worker's optional loopback `/health` requires successful BullMQ
+  startup, a running worker, MongoDB connectivity, and Redis reachability.
+  Use `docker compose ps --all` for independent process state and the
+  successful `mongo-init` exit.
+
+## Environment
+
+- **Local Compose** reads `.env.compose`. `JWT_SECRET` is required and
+  needs at least 32 bytes. `FRONTEND_PORT` defaults to 8080. If a Docker
+  network already uses the default range, set `PROXY_SUBNET` and an unused
+  `PROXY_IP` inside it together. `AUTH_RATE_WINDOW_MS`,
+  `AUTH_LOGIN_LIMIT`, `AUTH_REGISTER_LIMIT`, and `REDIS_JOB_PREFIX` are
+  optional overrides. Compose sets the local MongoDB and Redis service URLs.
+- **Production API** requires `NODE_ENV=production`, a private
+  `JWT_SECRET`, an authenticated transaction-capable `MONGO_URI`,
+  `REDIS_URL`, and an exact HTTPS `CLIENT_URL`. The port defaults to 5000.
+  `JWT_EXPIRES_IN` stays `1d`. Set `TRUST_PROXY` only for the trusted
+  API-facing proxy addresses. Apply the documented auth limits.
+- **Production worker** needs the same database, Redis URL, and
+  `REDIS_JOB_PREFIX` as its API. Production may set
+  `WORKER_HEALTH_PORT` for a loopback probe. The worker uses no JWT signing
+  credentials.
+- **Frontend** defaults to the same-origin path `/api`. A separate
+  origin can use the public `VITE_API_URL` build argument and matching API
+  origin configuration. Vite variables are public browser configuration.
+  Set backend secrets only at runtime.
+
+## Production topology and approval
+
+For a portfolio demo, use a private API and separate long-running worker,
+plus a static frontend through one HTTPS edge. Keep MongoDB and Redis
+private. Use an authenticated transactional MongoDB replica set and a Redis
+service that supports BullMQ, persistence, and no-eviction settings.
+Choose a host that supports a continuously running worker and persistent
+storage. Verify its costs and service limits before approval.
+
+Use Docker DNS and the API service alias `api:5000` with the provided
+Nginx config, or adapt its upstream and resolver to the deployment. If
+an external TLS proxy sits in front of Nginx, configure Nginx to trust only
+that proxy for the real client address and forward the externally verified
+HTTPS scheme to Express. The TLS ingress must rewrite client-supplied
+forwarding values. Verify forwarded client identity and limiter behavior
+before exposing the app. Quotas remain API-process-local. Browser sessions
+are tab-local, and signed JWTs expire after one day. A sign-out clears the
+browser session, while account and workspace membership checks remain in
+force for previously issued tokens.
+
+Start durable data stores first. Wait for a primary and Redis readiness,
+then start API and worker and verify their probes. Start the frontend
+after the API is ready. Record the approved image revisions and runtime
+settings for rollback. Audit history begins at M10 activation.
+
+- [ ] Approve the provider, cost, and business-data policy before public deployment.
+- [ ] Approve the isolated test database before verifying any hosted MongoDB.
+- [ ] Confirm TLS, trusted proxy addresses, secret injection, and private ports.
+- [ ] Verify a synthetic allocation, reversal, worker recovery, and report export.
+- [ ] Verify database backup/restore and preserve the prior image revisions.
+
+## Persistence, backup and troubleshooting
+
+MongoDB holds the durable financial and application job records. Back it
+up with authenticated MongoDB backup tooling, restore to an isolated
+replica set, and verify amounts and history before switching traffic.
+Keep backups and Redis AOF data private. Keep consistent snapshots for
+recovery where possible. Redis stores queue delivery state, and the worker
+can reconstruct missing active delivery from MongoDB. Avoid starting the
+worker against mismatched restored stores until the database, queue prefix,
+and intended recovery point are confirmed.
+
+Keep the previous successfully tested API, worker, and frontend images.
+Roll back the API and worker together and reconnect them to the same
+environment. Restore data only when needed and with separate approval.
+Run the synthetic financial and job checks after rollback.
+
+- **MongoDB stays unhealthy.** Check `docker compose logs mongo mongo-init`
+  with the same environment file. Confirm `mongo:27017` is the replica
+  member and avoid changing a pre-existing synthetic project in place.
+- **Nginx returns 502.** Check API readiness and proxy network addressing.
+  The Nginx upstream re-resolves the Docker service name after replacement.
+- **Queue health returns 503.** Check Redis and worker logs. API login
+  and workspace functions can remain available, and accepted jobs can
+  stay queued while Redis recovers.
+- **Frontend port or subnet is in use.** Change the ignored Compose
+  environment and recreate the stack without removing its volumes.
+- **Atlas and hosted Redis.** Use approved isolated services for any
+  hosted verification. The local Compose stack does not configure them.
+
+The hosted architecture is a preparation guide. GitHub Actions runs
+checks and temporary containers, with no image publication or deployment.
+[Compose dependency behavior](https://docs.docker.com/compose/how-tos/startup-order/).

@@ -205,12 +205,14 @@ async function verifyReliabilityBrowser() {
     await button("Menu").press("Enter");
     await nav("Dashboard").press("Enter");
     await expectHeading("Financial dashboard");
+    await page.getByText("Imported transactions", { exact: true }).waitFor();
+    await button("Menu").press("Enter");
+    await nav("Customers").waitFor();
     const user = await User.findOne({ email });
     const now = Math.floor(Date.now() / 1000);
     const expired = jwt.sign({ userId: user.id, tenantId: currentTenant.id, role: "owner", iat: now - 3600, exp: now - 1 },
       process.env.JWT_SECRET, { algorithm: "HS256" });
     await page.evaluate((token) => sessionStorage.setItem("auth_token", token), expired);
-    await button("Menu").press("Enter");
     await nav("Customers").press("Enter");
     await expectHeading("Login");
     expect(await page.evaluate(() => sessionStorage.getItem("auth_token"))).toBeNull();
