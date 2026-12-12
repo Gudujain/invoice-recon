@@ -38,6 +38,61 @@ route refresh, rates, persistence, and financial totals. Jobs use
 read-only repository permissions and disposable settings. The workflow
 uses pull-request checkout and requires no production credentials.
 
+## Local verification
+
+- The final Windows run passed 379 backend tests across 31 files with
+  zero skips. It used disposable MongoDB 7.0.24 and Redis 7.4.11 and passed
+  the three existing headless Edge journeys. The new worker process probe
+  passed before, during, and after a Redis outage.
+- Frontend passed 13 tests, lint without warnings, and the production
+  build. Both npm audits returned zero advisories. Git whitespace,
+  workflow lint, and smoke-script syntax checks passed.
+- The standalone Docker Compose CLI validated the complete rendered
+  model, including six services, the private data network, the shared
+  backend image, and frontend-only loopback publication. Docker Engine,
+  its Windows socket, and WSL were unavailable on this host. Local
+  validation covered configuration and native test processes.
+- The M11 startup test had a test deadline shorter than its
+  subprocess allowance. The deadline is now aligned with the bounded
+  child process. The expiry scenario waits for the dashboard's authenticated
+  request to settle before replacing the browser test token. Existing
+  assertions remain in place.
+
+## Hosted verification
+
+[GitHub Actions run 49004675645](https://github.com/Gudujain/invoice-recon/actions/runs/49004675645)
+passed both Application checks and Container integration on draft PR #25.
+The Linux application job also passed all 379 backend tests across 31
+files with no skips, all frontend checks, and both dependency audits.
+
+- The hosted runner built both application images, started all six
+  services, and verified healthy Nginx, Express, worker, MongoDB, and
+  Redis. The MongoDB initializer exited zero. The API and worker ran
+  non-root, and only the frontend bound a host port.
+- The real-container smoke test registered and switched workspaces,
+  verified Admin and Accountant permissions, performed transactions
+  against the replica set, and compared dashboard, report, and audit
+  data. After allocating ₹6,000 and ₹4,000 against a ₹10,000 invoice and
+  reversing the second allocation, it verified ₹6,000 paid and ₹4,000
+  outstanding and available.
+- The script queued work with the worker stopped, processed it on
+  restart, and retried dispatch after a controlled Redis outage. The
+  repeated CSV created zero duplicate transactions. Service restart
+  preserved workspace, finance, audit, and job records. Re-running the
+  initializer found the existing replica-set configuration.
+- Hosted Chromium verified login, report values, direct route refresh,
+  expired-session recovery, and sign-out through Nginx. The smoke test
+  also verified the upload boundary, cache headers, and proxy rate limits.
+
+## Remaining boundaries
+
+The production TLS topology, approved hosted MongoDB or Redis, and
+production backup/restore remain approval-gated and outside this test
+run. The local replica set is for synthetic demonstrations and lacks
+high availability. M11's process-local rate limits and one-day JWT
+lifetime still apply. Verified application and container checks are
+complete for the M13 handoff.
+
 ## Review checklist
 
 - **Frontend** — Open direct URLs for invoices, transactions, reconciliation,
