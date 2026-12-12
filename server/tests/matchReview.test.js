@@ -145,6 +145,7 @@ test("declares the MatchReview indexes with their key order and uniqueness", () 
       [[["tenantId", 1], ["transactionId", 1], ["invoiceId", 1]], true],
       [[["tenantId", 1], ["status", 1]], false],
       [[["tenantId", 1], ["invoiceId", 1]], false],
-      [[["tenantId", 1], ["transactionId", 1]], false]
+      [[["tenantId", 1], ["transactionId", 1]], false],
+      [[["tenantId", 1], ["allocationId", 1]], false]
     ]);
 });

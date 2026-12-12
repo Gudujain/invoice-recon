@@ -19,6 +19,8 @@ const matchReviewSchema = new mongoose.Schema({
   },
   reasons: { type: [{ type: String, trim: true }], default: [] },
   allocatedPaise: paise({ required: true, default: 0 }),
+  allocationId: { type: mongoose.Schema.Types.ObjectId, ref: "PaymentAllocation" },
+  ambiguous: { type: Boolean },
   decidedByUserId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   decidedAt: Date,
   reviewNote: {
@@ -50,5 +52,6 @@ matchReviewSchema.index({ tenantId: 1, transactionId: 1, invoiceId: 1 }, { uniqu
 matchReviewSchema.index({ tenantId: 1, status: 1 });
 matchReviewSchema.index({ tenantId: 1, invoiceId: 1 });
 matchReviewSchema.index({ tenantId: 1, transactionId: 1 });
+matchReviewSchema.index({ tenantId: 1, allocationId: 1 }, { partialFilterExpression: { allocationId: { $exists: true } } });
 
 module.exports = mongoose.model("MatchReview", matchReviewSchema);

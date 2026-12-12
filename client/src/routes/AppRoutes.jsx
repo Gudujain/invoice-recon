@@ -21,6 +21,7 @@ import { EditInvoice, InvoiceForm } from '../pages/invoices/InvoiceForm.jsx'
 import BankImportPage from '../pages/transactions/BankImportPage.jsx'
 import TransactionsPage from '../pages/transactions/TransactionsPage.jsx'
 import TransactionDetail from '../pages/transactions/TransactionDetail.jsx'
+import ReconciliationPage from '../pages/ReconciliationPage.jsx'
 
 const pages = [
   { path: '/dashboard', title: 'Dashboard', icon: '▦', group: 'Workspace' },
@@ -49,7 +50,7 @@ export const router = createBrowserRouter([
         children: [
           ...pages
             .filter(({ path }) =>
-              !['/login', '/audit-logs', '/settings', '/dashboard', '/customers', '/invoices', '/transactions'].includes(path)
+              !['/login', '/audit-logs', '/settings', '/dashboard', '/customers', '/invoices', '/transactions', '/reconciliation'].includes(path)
             )
             .map(({ path, title, icon }) => ({
               path,
@@ -59,7 +60,10 @@ export const router = createBrowserRouter([
 
           {
             element: <WorkspaceOutlet />,
-            children: [{ path: '/dashboard', handle: { title: 'Dashboard' }, element: <Dashboard /> }],
+            children: [
+              { path: '/dashboard', handle: { title: 'Dashboard' }, element: <Dashboard /> },
+              { path: '/reconciliation', handle: { title: 'Reconciliation' }, element: <ReconciliationPage /> },
+            ],
           },
           {
             path: '/transactions',

@@ -1,5 +1,9 @@
 # Invoice Recon
 
+M7–M8 adds rule-based payment suggestions and a human review workbench.
+See the [Day 4 guide](docs/reviews/day4-matching-review-workbench.md) and
+[combined M6–M8 checklist](docs/reviews/m6-m8-combined-review.md).
+
 A MERN workspace for invoices and payment reconciliation. Customer management,
 invoice drafts and issuance run through the selected workspace's permissions.
 Invoice detail supports browser printing and Save as PDF.

@@ -8,6 +8,7 @@ const invoiceRoutes = require("./routes/invoice.routes");
 const transactionRoutes = require("./routes/transaction.routes");
 const dashboardRoutes = require("./routes/dashboard.routes");
 const allocationRoutes = require("./routes/allocation.routes");
+const reconciliationRoutes = require("./routes/reconciliation.routes");
 const { notFound, errorHandler } = require("./middleware/errorHandler");
 
 const app = express();
@@ -25,6 +26,7 @@ app.use("/api/invoices", invoiceRoutes);
 app.use("/api/transactions", transactionRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/allocations", allocationRoutes);
+app.use("/api/reconciliation", reconciliationRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
