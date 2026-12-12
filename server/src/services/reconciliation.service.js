@@ -48,14 +48,23 @@ async function generate(tenantId, transaction) {
   return candidates.length;
 }
 
-async function runMatching(tenantId, { transactionId, limit }) {
+async function runMatching(tenantId, { transactionId, limit }, progress = async () => {}) {
   if (transactionId) return { processed: 1, candidates: await generate(tenantId, await transactionFor(tenantId, transactionId)) };
   const transactions = await Transaction.find({ tenantId, type: "credit", status: { $ne: "ignored" },
     $expr: { $gt: ["$amountPaise", "$allocatedPaise"] } })
-    .sort({ transactionDate: -1, _id: -1 }).limit(limit).lean();
+    .sort({ transactionDate: -1, _id: -1 }).limit(limit).select("_id").lean();
   let candidates = 0;
-  for (const transaction of transactions) candidates += await generate(tenantId, transaction);
-  return { processed: transactions.length, candidates };
+  let processed = 0;
+  let inspected = 0;
+  for (const { _id } of transactions) {
+    const transaction = await Transaction.findOne({ tenantId, _id }).lean();
+    if (transaction && Transaction.availableForAllocation(transaction) > 0) {
+      candidates += await generate(tenantId, transaction);
+      processed++;
+    }
+    await progress(++inspected, transactions.length);
+  }
+  return { processed, candidates };
 }
 
 async function reviews(tenantId, { transactionId, status, page, limit }) {
