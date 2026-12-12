@@ -2,11 +2,13 @@ import { useCallback, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import api from '../api/axios.js'
 import ErrorState from '../components/ErrorState.jsx'
+import JobStatus from '../components/JobStatus.jsx'
 import { Field, Pagination, ResourceFeedback } from '../components/resources/ResourceUI.jsx'
 import { inputClass, requestError } from '../components/resources/resourceForm.js'
 import useRole from '../hooks/useRole.js'
 import { useMounted, useWorkspaceResource } from '../hooks/useWorkspaceResource.js'
 import { listTransactions } from '../services/bankService.js'
+import { startMatching } from '../services/jobService.js'
 import AllocationDialog from './allocations/AllocationDialog.jsx'
 import PaymentDialog from './allocations/PaymentDialog.jsx'
 import { parseAllocationAmount } from './allocations/allocationForm.js'
@@ -17,6 +19,9 @@ export default function ReconciliationPage() {
   const writable = hasRole('owner', 'admin')
   const mounted = useMounted()
   const inFlight = useRef(false)
+  const requestKey = useRef(null)
+  const [job, setJob] = useState(null)
+  const [matchingPending, setMatchingPending] = useState(false)
   const [transactionPage, setTransactionPage] = useState(1)
   const [reviewPage, setReviewPage] = useState(1)
   const [transactionStatus, setTransactionStatus] = useState('')
@@ -38,6 +43,22 @@ export default function ReconciliationPage() {
   const transactions = useWorkspaceResource(loadTransactions, revision)
   const reviews = useWorkspaceResource(loadReviews, revision)
   const transaction = reviews?.data?.transaction
+  const reloadSuggestions = useCallback(() => setRevision((value) => value + 1), [])
+
+  async function submitMatching() {
+    setFeedback({})
+    setMatchingPending(true)
+    try {
+      requestKey.current ||= crypto.randomUUID()
+      const accepted = await startMatching(requestKey.current)
+      requestKey.current = null
+      if (mounted.current) setJob(accepted)
+    } catch (error) {
+      if (mounted.current) setFeedback({ error: requestError(error) })
+    } finally {
+      if (mounted.current) setMatchingPending(false)
+    }
+  }
 
   function refresh(message) {
     setFeedback({ message })
@@ -91,11 +112,11 @@ export default function ReconciliationPage() {
   return <section className="space-y-4">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-semibold">Reconciliation workbench</h1>
-      {writable && <button className="button" disabled={pending} onClick={() =>
-        mutate('post', '/run', { limit: 5 }, 'Matching completed for up to five recent credits.')}>Run recent batch</button>}
+      {writable && <button className="button" disabled={matchingPending} onClick={submitMatching}>Run recent batch</button>}
     </header>
     {feedback.message && <p role="status">{feedback.message}</p>}
     {feedback.error && <ErrorState message={feedback.error} />}
+    {job && <JobStatus key={job.id} initial={job} onComplete={reloadSuggestions} />}
     <div className="grid gap-4 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
       <div className="space-y-3">
         <Field label="Transaction status"><select className={inputClass} value={transactionStatus} onChange={(event) => {
