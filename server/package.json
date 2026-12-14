@@ -10,7 +10,7 @@
     "seed:auth": "node src/seed/seedAuth.js",
     "seed:management": "node src/seed/seedManagement.js",
     "seed:rbac": "node src/seed/seedRbac.js",
-    "test": "vitest run --globals"
+    "test": "vitest run --globals --maxWorkers=2"
   },
   "keywords": [],
   "author": "",

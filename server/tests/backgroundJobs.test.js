@@ -190,6 +190,9 @@ describe.skipIf(!process.env.MONGOD_BIN || !process.env.REDIS_SERVER_BIN)("backg
   }, 24000);
 
   it("accepts while Redis is down and reconciles durable requests after Redis restarts", async () => {
+    worker ||= startTestWorker();
+    await worker.worker.waitUntilReady();
+
     await redis.stop();
     redis = undefined;
     await request(app).get("/api/health/queue").expect(503);
