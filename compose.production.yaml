@@ -1,0 +1,164 @@
+name: invoice-recon-production
+
+x-backend: &backend
+  image: ${COMPOSE_PROJECT_NAME:-invoice-recon-production}-backend:${RELEASE_TAG:?Set the release tag}
+  build: ./server
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 35s
+  depends_on:
+    mongo-init:
+      condition: service_completed_successfully
+    mongo:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+x-runtime: &runtime
+  NODE_ENV: production
+  MONGO_URI: mongodb://invoice_app:${MONGO_APP_PASSWORD:?Set the application database password}@mongo:27017/invoice_recon?replicaSet=rs0&authSource=invoice_recon
+  REDIS_URL: redis://:${REDIS_PASSWORD:?Set the Redis password}@redis:6379
+  REDIS_JOB_PREFIX: ${REDIS_JOB_PREFIX:-invoice-recon-production}
+
+services:
+  frontend:
+    image: ${COMPOSE_PROJECT_NAME:-invoice-recon-production}-frontend:${RELEASE_TAG:?Set the release tag}
+    build: ./client
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${HTTPS_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:8443"
+    volumes:
+      - ./docker/production/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - type: bind
+        source: ${TLS_CERT_FILE:?Set the TLS certificate path}
+        target: /run/tls/fullchain.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${TLS_KEY_FILE:?Set the TLS key path}
+        target: /run/tls/privkey.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      edge:
+        ipv4_address: ${PROXY_IP:-172.31.240.10}
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "-qO", "/dev/null", "https://127.0.0.1:8443/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    <<: *backend
+    environment:
+      <<: *runtime
+      PORT: "5000"
+      CLIENT_URL: ${CLIENT_URL:?Set the exact HTTPS origin}
+      TRUST_PROXY: ${PROXY_IP:-172.31.240.10}
+      JWT_SECRET: ${JWT_SECRET:?Set a JWT signing secret}
+      JWT_EXPIRES_IN: 1d
+      ALLOW_SEED: "false"
+      AUTH_LOGIN_LIMIT: ${AUTH_LOGIN_LIMIT:-60}
+    networks: [edge, data]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  worker:
+    <<: *backend
+    command: ["node", "src/worker.js"]
+    environment:
+      <<: *runtime
+      WORKER_HEALTH_PORT: "5001"
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  mongo:
+    image: mongo:7.0.24
+    restart: unless-stopped
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        [[ "$$MONGO_INITDB_ROOT_PASSWORD" =~ ^[[:xdigit:]]{64,}$$ ]] || { echo 'Use a hex MongoDB administrator password of at least 32 bytes' >&2; exit 1; }
+        install -o mongodb -g mongodb -m 0400 /run/secrets/mongo_key /tmp/replica-key
+        exec /usr/local/bin/docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --keyFile /tmp/replica-key
+    command: []
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: invoice_admin
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ADMIN_PASSWORD:?Set the MongoDB administrator password}
+    secrets: [mongo_key]
+    volumes:
+      - mongo-data:/data/db
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "mongosh", "--norc", "--quiet", "mongodb://127.0.0.1:27017/?directConnection=true&serverSelectionTimeoutMS=1500", "--eval", "quit(db.hello().isWritablePrimary ? 0 : 1)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  mongo-init:
+    image: mongo:7.0.24
+    entrypoint: ["mongosh", "--nodb", "--norc", "--quiet", "/init/mongo-init.js"]
+    depends_on:
+      mongo:
+        condition: service_started
+    environment:
+      MONGO_ADMIN_PASSWORD: ${MONGO_ADMIN_PASSWORD:?Set the MongoDB administrator password}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set the application database password}
+    volumes:
+      - ./docker/production/mongo-init.js:/init/mongo-init.js:ro
+    networks: [data]
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$REDIS_PASSWORD" in *[!0-9a-fA-F]*) echo 'Use a hex Redis password' >&2; exit 1;; esac
+        [ "$${#REDIS_PASSWORD}" -ge 64 ] || { echo 'Use a Redis password of at least 32 bytes' >&2; exit 1; }
+        mkdir -p /run/invoice-redis
+        umask 077
+        printf 'requirepass "%s"\nappendonly yes\nmaxmemory-policy noeviction\n' "$$REDIS_PASSWORD" > /run/invoice-redis/redis.conf
+        chown redis:redis /run/invoice-redis/redis.conf
+        exec /usr/local/bin/docker-entrypoint.sh redis-server /run/invoice-redis/redis.conf
+    command: []
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set the Redis password}
+    volumes:
+      - redis-data:/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${PROXY_SUBNET:-172.31.240.0/24}
+  data:
+    internal: true
+
+secrets:
+  mongo_key:
+    file: ${MONGO_KEY_FILE:?Set the MongoDB replica key path}
+
+volumes:
+  mongo-data:
+  redis-data:

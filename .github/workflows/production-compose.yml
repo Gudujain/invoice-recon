@@ -1,0 +1,104 @@
+name: Production Compose
+
+on:
+  pull_request:
+    paths:
+      - compose.production.yaml
+      - docker/production/**
+      - .env.production.example
+      - scripts/compose-smoke.cjs
+      - .github/workflows/production-compose.yml
+
+permissions:
+  contents: read
+
+jobs:
+  production-smoke:
+    name: Production TLS, recovery and restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMPOSE_FILE: compose.production.yaml
+      COMPOSE_PROJECT_NAME: m12-smoke-production-${{ github.run_id }}-${{ github.run_attempt }}
+      RELEASE_TAG: ${{ github.sha }}
+      HTTPS_BIND: 127.0.0.1
+      HTTPS_PORT: "18443"
+      CLIENT_URL: https://127.0.0.1:18443
+      SMOKE_ORIGIN: https://127.0.0.1:18443
+      AUTH_LOGIN_LIMIT: "12"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Generate disposable credentials and certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in JWT_SECRET MONGO_ADMIN_PASSWORD MONGO_APP_PASSWORD REDIS_PASSWORD; do
+            value=$(openssl rand -hex 48)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+          openssl rand -base64 48 > "$RUNNER_TEMP/replica-key"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+            -addext subjectAltName=IP:127.0.0.1 -keyout "$RUNNER_TEMP/tls-key.pem" -out "$RUNNER_TEMP/tls-cert.pem"
+          sudo chgrp 101 "$RUNNER_TEMP/tls-key.pem"
+          chmod 640 "$RUNNER_TEMP/tls-key.pem"
+          chmod 644 "$RUNNER_TEMP/tls-cert.pem"
+          {
+            echo "MONGO_KEY_FILE=$RUNNER_TEMP/replica-key"
+            echo "TLS_KEY_FILE=$RUNNER_TEMP/tls-key.pem"
+            echo "TLS_CERT_FILE=$RUNNER_TEMP/tls-cert.pem"
+            echo "NODE_EXTRA_CA_CERTS=$RUNNER_TEMP/tls-cert.pem"
+          } >> "$GITHUB_ENV"
+      - name: Validate and start production services
+        run: |
+          docker compose config --quiet
+          docker compose up --build --wait --wait-timeout 180
+          docker compose ps --all
+      - name: Verify TLS, datastore authentication and financial workflow
+        run: |
+          set -euo pipefail
+          curl --fail --silent --cacert "$TLS_CERT_FILE" -D "$RUNNER_TEMP/headers" "$CLIENT_URL/api/health"
+          grep -qi '^strict-transport-security:' "$RUNNER_TEMP/headers"
+          for service in api worker mongo redis; do
+            test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$(docker compose ps -q "$service")")" = 0
+          done
+          docker compose exec -T mongo mongosh --norc --quiet 'mongodb://127.0.0.1:27017/?directConnection=true' \
+            --eval 'try { db.getSiblingDB("invoice_recon").invoices.findOne(); quit(1); } catch (e) { quit(e.code === 13 ? 0 : 1); }'
+          docker compose exec -T redis redis-cli ping | grep -q '^NOAUTH'
+          node scripts/compose-smoke.cjs
+      - name: Verify isolated MongoDB archive restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          docker compose stop api worker
+          docker compose exec -T mongo bash -ec 'mongodump --host 127.0.0.1 -u invoice_admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db invoice_recon --archive --gzip' > "$RUNNER_TEMP/invoice.archive"
+          restore() { PROXY_SUBNET=172.31.241.0/24 PROXY_IP=172.31.241.10 docker compose -p "${COMPOSE_PROJECT_NAME}-restore" "$@"; }
+          restore up -d mongo
+          restore run --rm --no-deps -T mongo-init
+          restore exec -T mongo bash -ec 'mongorestore --host 127.0.0.1 -u invoice_admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive --gzip --nsInclude "invoice_recon.*" --stopOnError' < "$RUNNER_TEMP/invoice.archive"
+          digest=$(cat docker/production/financial-digest.js)
+          docker compose exec -T mongo mongosh --nodb --norc --quiet --eval "$digest" > "$RUNNER_TEMP/source.digest"
+          restore exec -T mongo mongosh --nodb --norc --quiet --eval "$digest" > "$RUNNER_TEMP/restore.digest"
+          cat "$RUNNER_TEMP/restore.digest"
+          diff -u "$RUNNER_TEMP/source.digest" "$RUNNER_TEMP/restore.digest"
+          grep -Eq '^invoices [1-9][0-9]* ' "$RUNNER_TEMP/restore.digest"
+          grep -Eq '^payment_allocations [1-9][0-9]* ' "$RUNNER_TEMP/restore.digest"
+          grep -Eq '^audit_logs [1-9][0-9]* ' "$RUNNER_TEMP/restore.digest"
+      - name: Capture service failures
+        if: failure()
+        run: docker compose ps --all
+      - name: Stop disposable containers
+        if: always()
+        run: |
+          if [[ -n "${JWT_SECRET:-}" ]]; then
+            PROXY_SUBNET=172.31.241.0/24 PROXY_IP=172.31.241.10 docker compose -p "${COMPOSE_PROJECT_NAME}-restore" down
+            docker compose down
+          fi
