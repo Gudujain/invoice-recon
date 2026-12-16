@@ -250,7 +250,7 @@ set -e
 umask 077
 docker compose stop api worker
 docker compose exec -T mongo bash -ec 'mongodump --host 127.0.0.1 -u invoice_admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db invoice_recon --archive --gzip' > invoice.archive.gz
-docker compose exec -T mongo mongosh --nodb --norc --quiet --file /dev/stdin < docker/production/financial-digest.js > source.digest
+docker compose exec -T mongo mongosh --nodb --norc --quiet --eval "$(cat docker/production/financial-digest.js)" > source.digest
 docker compose up -d --wait api worker
 ```
 
@@ -266,7 +266,7 @@ export PROXY_SUBNET=172.31.241.0/24 PROXY_IP=172.31.241.10
 docker compose -p invoice-restore-drill up -d mongo
 docker compose -p invoice-restore-drill run --rm --no-deps -T mongo-init
 docker compose -p invoice-restore-drill exec -T mongo bash -ec 'mongorestore --host 127.0.0.1 -u invoice_admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive --gzip --nsInclude "invoice_recon.*" --stopOnError' < invoice.archive.gz
-docker compose -p invoice-restore-drill exec -T mongo mongosh --nodb --norc --quiet --file /dev/stdin < docker/production/financial-digest.js > restore.digest
+docker compose -p invoice-restore-drill exec -T mongo mongosh --nodb --norc --quiet --eval "$(cat docker/production/financial-digest.js)" > restore.digest
 diff -u source.digest restore.digest
 docker compose -p invoice-restore-drill down
 unset PROXY_SUBNET PROXY_IP
