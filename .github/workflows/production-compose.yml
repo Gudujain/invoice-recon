@@ -87,6 +87,7 @@ jobs:
           digest=$(cat docker/production/financial-digest.js)
           docker compose exec -T mongo mongosh --nodb --norc --quiet --eval "$digest" > "$RUNNER_TEMP/source.digest"
           restore exec -T mongo mongosh --nodb --norc --quiet --eval "$digest" > "$RUNNER_TEMP/restore.digest"
+          cat "$RUNNER_TEMP/restore.digest"
           diff -u "$RUNNER_TEMP/source.digest" "$RUNNER_TEMP/restore.digest"
           grep -Eq '^invoices [1-9][0-9]* ' "$RUNNER_TEMP/restore.digest"
           grep -Eq '^payment_allocations [1-9][0-9]* ' "$RUNNER_TEMP/restore.digest"

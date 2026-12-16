@@ -6,13 +6,13 @@ try {
   for (const name of ["tenants", "customers", "invoices", "transactions", "payment_allocations", "match_reviews", "audit_logs", "backgroundjobs"]) {
     const checksum = createHash("sha256");
     let count = 0;
-    for (const document of database.getCollection(name).find().sort({ _id: 1 })) {
+    database.getCollection(name).find().sort({ _id: 1 }).forEach((document) => {
       checksum.update(EJSON.stringify(document, { relaxed: false }) + "\n");
       count++;
-    }
+    });
     print(`${name} ${count} ${checksum.digest("hex")}`);
   }
-} catch {
-  print("Could not verify financial archive contents.");
+} catch (error) {
+  console.error("Could not verify financial archive contents.", error.name);
   quit(1);
 }
