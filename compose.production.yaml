@@ -85,7 +85,7 @@ services:
       retries: 12
 
   mongo:
-    image: mongo:7.0.24
+    image: mongo:7.0.50
     restart: unless-stopped
     entrypoint:
       - /bin/bash
@@ -109,7 +109,7 @@ services:
       retries: 20
 
   mongo-init:
-    image: mongo:7.0.24
+    image: mongo:7.0.50
     entrypoint: ["mongosh", "--nodb", "--norc", "--quiet", "/init/mongo-init.js"]
     depends_on:
       mongo:

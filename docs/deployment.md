@@ -82,7 +82,7 @@ executable before running the script. GitHub Actions supplies both.
   `node src/server.js` and `node src/worker.js`. The worker command outside
   containers remains `npm --prefix server run worker`. Compose enables a
   minimal init process and allows 35 seconds for shutdown.
-- **MongoDB.** The local image uses MongoDB 7.0.24 and a one-member
+- **MongoDB.** The local image uses MongoDB 7.0.50 and a one-member
   replica set, `rs0`. The initializer uses the internal hostname
   `mongo:27017`, checks for prior configuration, and initializes a fresh
   data volume. The MongoDB health check waits for a writable primary.
@@ -193,7 +193,8 @@ checks and temporary containers, with no image publication or deployment.
 
 ## Single-server production Compose
 
-Use Linux x86-64 with AVX, Docker Engine and Compose v2. Start with 2 vCPU,
+Use Linux on ARMv8.2-A or later, or x86-64 with AVX, with Docker Engine
+and Compose v2. Start with 2 vCPU,
 4 GB RAM and 40 GB SSD for a small portfolio deployment. Size storage for
 MongoDB, Redis AOF and backups. This stack has one MongoDB replica member
 and one Redis instance. Host loss requires recovery from a separate backup.

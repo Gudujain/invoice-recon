@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          archive=mongodb-linux-x86_64-ubuntu2204-7.0.24.tgz
+          archive=mongodb-linux-x86_64-ubuntu2204-7.0.50.tgz
           url="https://fastdl.mongodb.org/linux/$archive"
           curl --retry 3 -fsSL "$url" -o "$archive"
           checksum=$(curl --retry 3 -fsSL "$url.sha256")
