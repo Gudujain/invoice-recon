@@ -4,7 +4,7 @@ const { createHmac, randomUUID } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
 
 const port = process.env.FRONTEND_PORT || "8080";
-const origin = "http://127.0.0.1:" + port;
+const origin = process.env.SMOKE_ORIGIN || "http://127.0.0.1:" + port;
 const password = randomUUID();
 const nonce = randomUUID().slice(0, 8);
 

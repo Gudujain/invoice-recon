@@ -190,3 +190,92 @@ Run the synthetic financial and job checks after rollback.
 The hosted architecture is a preparation guide. GitHub Actions runs
 checks and temporary containers, with no image publication or deployment.
 [Compose dependency behavior](https://docs.docker.com/compose/how-tos/startup-order/).
+
+## Single-server production Compose
+
+Use Linux x86-64 with AVX, Docker Engine and Compose v2. Start with 2 vCPU,
+4 GB RAM and 40 GB SSD for a small portfolio deployment. Size storage for
+MongoDB, Redis AOF and backups. This stack has one MongoDB replica member
+and one Redis instance. Host loss requires recovery from a separate backup.
+
+Copy `.env.production.example` to `.env.production` with mode 0600. Set
+`RELEASE_TAG` to the approved Git commit and `CLIENT_URL` to the exact HTTPS
+origin. Generate four independent hex values with `openssl rand -hex 48`
+for `JWT_SECRET`, `MONGO_ADMIN_PASSWORD`, `MONGO_APP_PASSWORD` and
+`REDIS_PASSWORD`. Provision the replica key outside the repository with
+`umask 077; openssl rand -base64 48 > /private/path/replica-key` and set
+`MONGO_KEY_FILE` to its absolute path. Preserve the key and secrets securely.
+The application uses a database-scoped user. MongoDB and Redis remain on the
+internal network and only Nginx publishes a port.
+
+Set `TLS_CERT_FILE` and `TLS_KEY_FILE` to the absolute paths of a
+trusted full chain and private key for the hostname. Give the unprivileged
+Nginx image's group 101 read access to the key with mode 0640. Verify DNS
+and firewall rules and provision certificates with a tool such as a DNS
+challenge client. The stack serves HTTPS directly on port 443. Arrange
+renewal and recreate Nginx after renewal so it opens the new certificate
+files. Use a matching `PROXY_SUBNET` and `PROXY_IP` if the default network
+overlaps the host. The API trusts only that Nginx address. Do not add a
+proxy in front without reviewing forwarded client addresses.
+
+Run from the repository root on the approved release revision.
+
+```bash
+export COMPOSE_FILE=compose.production.yaml
+export COMPOSE_ENV_FILES=.env.production
+docker compose config --quiet
+docker compose up --build --wait --wait-timeout 180
+docker compose ps --all
+```
+
+Use `docker compose stop` for shutdown. For updates, back up first, check
+out the approved commit, set `RELEASE_TAG` in the private env file, then
+repeat validation and startup. Retain prior tagged API and frontend images.
+For rollback, use the previous checkout and matching `RELEASE_TAG`, then
+run `docker compose up --no-build --wait --wait-timeout 180`. API and worker
+share the same image tag. Keep the volume names, project name and credentials
+stable across updates. Credential rotation needs a coordinated database and
+configuration change. Keep the environment file and Docker daemon access
+restricted to host administrators.
+
+### Isolated backup and restore
+
+Use a maintenance window. Stop API and worker to quiesce application writes,
+create a protected archive and record a source financial digest before
+resuming service. Store the archive, digest, and retained configuration
+separately from the server under appropriate access controls.
+
+```bash
+set -e
+umask 077
+docker compose stop api worker
+docker compose exec -T mongo bash -ec 'mongodump --host 127.0.0.1 -u invoice_admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db invoice_recon --archive --gzip' > invoice.archive.gz
+docker compose exec -T mongo mongosh --nodb --norc --quiet --file /dev/stdin < docker/production/financial-digest.js > source.digest
+docker compose up -d --wait api worker
+```
+
+Restore to a **fresh project name** with empty volumes and an unused proxy
+subnet. Start only MongoDB and its initializer so restored jobs cannot run
+and no ingress is published. Compare the digests for tenants, customers,
+invoices, transactions, payment allocations, audit history and background
+jobs. Compare a sample of invoice and payment totals with expected source
+records before approving any recovery cutover.
+
+```bash
+export PROXY_SUBNET=172.31.241.0/24 PROXY_IP=172.31.241.10
+docker compose -p invoice-restore-drill up -d mongo
+docker compose -p invoice-restore-drill run --rm --no-deps -T mongo-init
+docker compose -p invoice-restore-drill exec -T mongo bash -ec 'mongorestore --host 127.0.0.1 -u invoice_admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive --gzip --nsInclude "invoice_recon.*" --stopOnError' < invoice.archive.gz
+docker compose -p invoice-restore-drill exec -T mongo mongosh --nodb --norc --quiet --file /dev/stdin < docker/production/financial-digest.js > restore.digest
+diff -u source.digest restore.digest
+docker compose -p invoice-restore-drill down
+unset PROXY_SUBNET PROXY_IP
+```
+
+Before public release, verify TLS and HSTS, private datastore ports, worker
+readiness, role and tenant boundaries, and a synthetic import, allocation,
+reversal and report export. Verify that Redis outage yields queue health
+503 while durable submissions can return 202, then confirm recovery without
+duplicates. The teammate's environment-specific Redis discrepancy and the
+intermittent Windows API startup test remain open. The final Windows suite
+and three focused startup-suite runs passed.
