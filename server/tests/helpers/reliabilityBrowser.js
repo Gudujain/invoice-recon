@@ -48,7 +48,9 @@ async function verifyReliabilityBrowser() {
     await expectHeading("Import preview");
   }
   try {
-    await visit("/register");
+    await visit("/login");
+    await page.getByRole("link", { name: "Create an account", exact: true }).click();
+    await page.waitForURL(site.url + "/register");
     await page.getByLabel("Full name", { exact: true }).fill("M11 Test Owner");
     await page.getByLabel("Business name", { exact: true }).fill(firstName);
     await page.getByLabel("Email", { exact: true }).fill(email);
@@ -107,6 +109,17 @@ async function verifyReliabilityBrowser() {
     await nav("Dashboard").click();
     await page.getByText("Dashboard temporarily unavailable", { exact: true }).waitFor();
     await page.unroute(dashboardRoute);
+    const privateDiagnostic = "Synthetic private dashboard diagnostic";
+    const fault = vi.spyOn(Invoice, "aggregate").mockRejectedValueOnce(new Error(privateDiagnostic));
+    try {
+      const response = page.waitForResponse((result) => dashboardRoute(result.url()) && result.status() === 500);
+      await visit("/dashboard");
+      expect(await (await response).json()).toEqual({ success: false, message: "Internal Server Error" });
+      await page.getByText("Internal Server Error", { exact: true }).waitFor();
+      expect(await page.getByText(privateDiagnostic, { exact: false }).count()).toBe(0);
+    } finally {
+      fault.mockRestore();
+    }
     await visit("/missing-m11-page");
     await expectHeading("404 - Page Not Found");
 

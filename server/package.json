@@ -31,6 +31,11 @@
     "mongoose": "^9.13.1",
     "zod": "^4.6.7"
   },
+  "overrides": {
+    "bullmq": {
+      "semver": "7.8.6"
+    }
+  },
   "devDependencies": {
     "supertest": "^7.3.2",
     "vitest": "^5.1.2"
