@@ -179,7 +179,12 @@ describe.skipIf(!process.env.MONGOD_BIN)("integrated role and tenant controls", 
       });
     });
     try {
-      expect(await Promise.race([ready, exited.then(() => false), delay(9000, false, { ref: false })])).toBe(true);
+      const startup = await Promise.race([
+        ready,
+        exited.then(([code, signal]) => `API exited before readiness (code ${code}, signal ${signal})`),
+        delay(9000, "API did not signal readiness within 9000 ms", { ref: false })
+      ]);
+      expect(startup, typeof startup === "string" ? startup : undefined).toBe(true);
       const health = await fetch("http://127.0.0.1:" + port + "/api/health", { signal: AbortSignal.timeout(3000) });
       expect(health.status).toBe(200);
       expect(health.headers.get("strict-transport-security")).toMatch(/max-age=/);

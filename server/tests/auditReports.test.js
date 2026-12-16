@@ -100,6 +100,16 @@ describe.skipIf(!process.env.MONGOD_BIN)("M10 audit and financial reports on a M
     await api("get", "/audit-logs", accountant).expect(403);
     await api("get", "/audit-logs", admin).expect(200);
     await request(app).get("/api/audit-logs").expect(401);
+
+    const privateMetadata = { password: "synthetic-password-marker", token: "synthetic-token-marker",
+      secret: "synthetic-secret-marker" };
+    const actor = { tenantId: workspace.tenant.id, actorUserId: owner.user.id, actorRole: "owner" };
+    for (const [field, value] of Object.entries(privateMetadata)) {
+      await expect(audit.record(actor, "invoice.deleted", invoice.id, { status: "draft", [field]: value }))
+        .rejects.toThrow(/metadata/);
+    }
+    expect(await AuditLog.countDocuments({ resourceId: invoice.id, action: "invoice.deleted" })).toBe(0);
+    expect((await auditRows({ action: "invoice.deleted" }, as)).logs).toEqual([]);
   });
 
   it("balances the ₹10,000 fixture through partial, full and reversed payments with atomic audit", async () => {
@@ -155,6 +165,8 @@ describe.skipIf(!process.env.MONGOD_BIN)("M10 audit and financial reports on a M
       .expect("Content-Type", /text\/csv/).expect("Content-Disposition", /invoices-report.csv/);
     expect(parse(exported.text, { columns: true })).toMatchObject([{ Invoice: "M10-BALANCE",
       Customer: "'" + buyer.name, "Total INR": "10000.00", "Paid INR": "6000.00", "Outstanding INR": "4000.00" }]);
+    const foreignExport = await api("get", "/reports/invoices/export", other).query(filters).expect(200);
+    expect(parse(foreignExport.text, { columns: true })).toEqual([]);
     const txCsv = await api("get", "/reports/transactions/export", workspace)
       .query({ from: "2025-05-08", to: "2025-05-08", type: "debit" }).expect(200);
     expect(parse(txCsv.text, { columns: true })).toMatchObject([{ Direction: "debit", "Amount INR": "1.23", "Available INR": "0.00" }]);

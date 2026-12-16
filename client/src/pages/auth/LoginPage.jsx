@@ -1,6 +1,6 @@
 
 import { useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import Alert from '../../components/common/Alert.jsx'
 import { useAuth } from '../../context/useAuth.js'
 
@@ -79,6 +79,10 @@ navigate(
           {submitting ? 'Logging in...' : 'Login'}
         </button>
       </form>
+      <p className="mt-4 text-sm">
+        New to Invoice Recon?{' '}
+        <Link to="/register" className="font-medium text-teal-800 underline">Create an account</Link>
+      </p>
     </main>
   )
 }
