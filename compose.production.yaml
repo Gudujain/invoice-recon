@@ -130,10 +130,11 @@ services:
       - |
         case "$$REDIS_PASSWORD" in *[!0-9a-fA-F]*) echo 'Use a hex Redis password' >&2; exit 1;; esac
         [ "$${#REDIS_PASSWORD}" -ge 64 ] || { echo 'Use a Redis password of at least 32 bytes' >&2; exit 1; }
+        mkdir -p /run/invoice-redis
         umask 077
-        printf 'requirepass "%s"\nappendonly yes\nmaxmemory-policy noeviction\n' "$$REDIS_PASSWORD" > /tmp/redis.conf
-        chown redis:redis /tmp/redis.conf
-        exec /usr/local/bin/docker-entrypoint.sh redis-server /tmp/redis.conf
+        printf 'requirepass "%s"\nappendonly yes\nmaxmemory-policy noeviction\n' "$$REDIS_PASSWORD" > /run/invoice-redis/redis.conf
+        chown redis:redis /run/invoice-redis/redis.conf
+        exec /usr/local/bin/docker-entrypoint.sh redis-server /run/invoice-redis/redis.conf
     command: []
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set the Redis password}
