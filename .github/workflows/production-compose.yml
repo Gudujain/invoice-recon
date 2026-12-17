@@ -15,7 +15,7 @@ permissions:
 jobs:
   production-smoke:
     name: Production TLS, recovery and restore
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     env:
       COMPOSE_FILE: compose.production.yaml
@@ -58,9 +58,16 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Validate and start production services
         run: |
+          test "$(uname -m)" = aarch64
+          test "$(docker info --format '{{.Architecture}}')" = aarch64
           docker compose config --quiet
           docker compose up --build --wait --wait-timeout 180
           docker compose ps --all
+          for service in frontend api worker mongo mongo-init redis; do
+            image=$(docker compose images -q "$service")
+            test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" = linux/arm64
+          done
+          docker compose exec -T mongo mongod --version | grep -Fx 'db version v7.0.50'
       - name: Verify TLS, datastore authentication and financial workflow
         run: |
           set -euo pipefail

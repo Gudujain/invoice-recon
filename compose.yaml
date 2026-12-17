@@ -75,7 +75,7 @@ services:
       retries: 12
 
   mongo:
-    image: mongo:7.0.24
+    image: mongo:7.0.50
     command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     restart: unless-stopped
     volumes:
@@ -88,7 +88,7 @@ services:
       retries: 20
 
   mongo-init:
-    image: mongo:7.0.24
+    image: mongo:7.0.50
     entrypoint: ["mongosh", "--nodb", "--quiet", "/init/replica.js"]
     depends_on:
       mongo:
