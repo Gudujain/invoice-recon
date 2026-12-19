@@ -1,10 +1,11 @@
 
 import axios from 'axios'
 import { getToken, invalidateSession } from '../utils/tokenStorage.js'
+import { demoMode, demoTimeout } from '../constants/demoMode.js'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000/api' : '/api'),
-  timeout: 5000,
+  timeout: demoMode ? demoTimeout : 5000,
 })
 
 // Attach JWT to authenticated requests.

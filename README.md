@@ -47,6 +47,10 @@ An active account can create another workspace and becomes its Owner. Workspace 
 
 Amounts use integer paise. Allocations are bounded by available credit and invoice outstanding. The receipt, balances, linked review decision, and audit event commit in one MongoDB transaction. Idempotency and scoped unique indexes protect retries and duplicate imports. The API applies bearer token verification, bcrypt password hashing, role checks, strict validation, authentication rate limits, CORS, and security headers. Report exports escape cells and neutralize spreadsheet formulas. [Architecture](docs/architecture.md) · [API contracts](docs/api-contracts.md)
 
+## Free portfolio demo
+
+Vercel serves the React frontend, Render runs Express with synchronous CSV import and matching, and MongoDB Atlas M0 stores workspace and financial records. Use synthetic data. [Portfolio setup and demo walkthrough](docs/portfolio-deployment.md)
+
 ## Development environment
 
 Use Node.js 24 to match CI. Set `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL`, and Redis connection values in your private local configuration. The client uses `VITE_API_URL` for an optional API override. Browser variables are public build inputs. [Server example](.env.example) · [Client example](client/.env.example) · [Compose example](.env.compose.example)

@@ -6,7 +6,8 @@ const requireRole = require("../middleware/requireRole");
 const service = require("../services/reconciliation.service");
 const audit = require("../services/audit.service");
 const { MATCH_STATUSES } = require("../models/constants");
-const { objectId, parse, pagination, send } = require("../utils/workspaceApi");
+const { objectId, parse, pagination, send, WorkspaceRequestError } = require("../utils/workspaceApi");
+const demoWorkload = require("../middleware/demoWorkload");
 
 const router = Router();
 const write = requireRole("owner", "admin");
@@ -21,13 +22,14 @@ const ignore = z.strictObject({ ignored: z.boolean() });
 router.use(authenticate, requireTenant());
 router.get("/reviews", async (req, res) =>
   send(res, await service.reviews(req.tenant.id, parse(query, req.query)), "Reviews retrieved."));
-router.post("/run", write, async (req, res) => {
+router.post("/run", write, demoWorkload(async (req, res) => {
   const input = parse(runBody, req.body);
+  if (req.app.locals.demoMode && input.limit > 5) throw new WorkspaceRequestError(400, "Demo matching supports up to five credits.");
   const result = await service.runMatching(req.tenant.id, input);
   await audit.record(audit.requestActor(req), input.transactionId ? "matching.completed" : "matching.batch_completed",
     input.transactionId || req.tenant.id, result);
   return send(res, result, "Matching complete.");
-});
+}));
 router.post("/reviews/:id/confirm", write, async (req, res) => {
   const id = parse(objectId, req.params.id);
   const { amountPaise } = parse(amount, req.body);

@@ -1,4 +1,5 @@
 import api from '../api/axios.js'
+import { demoMode, demoTimeout } from '../constants/demoMode.js'
 
 const getData = (promise) => promise.then(({ data }) => data.data)
 
@@ -9,6 +10,6 @@ export const getDashboardSummary = (signal) => getData(api.get('/dashboard/summa
 export function uploadStatement(file, preview) {
   return getData(api.post(preview ? '/transactions/import/preview' : '/transactions/import', file, {
     headers: { 'Content-Type': 'text/csv' },
-    timeout: 45000,
+    timeout: demoMode ? demoTimeout : 45000,
   }))
 }

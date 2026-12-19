@@ -52,7 +52,7 @@ function validateRow(record, header, line) {
   };
 }
 
-function parseBankCsv(buffer) {
+function parseBankCsv(buffer, maxRows = MAX_ROWS) {
   if (!Buffer.isBuffer(buffer)) throw new WorkspaceRequestError(415, "Send a text/csv file.");
   if (buffer.length > MAX_CSV_BYTES) throw new WorkspaceRequestError(413, "CSV files may be up to 512 KiB.");
   let records;
@@ -65,7 +65,7 @@ function parseBankCsv(buffer) {
       relax_column_count: true, max_record_size: 4096,
       on_record(entry) {
         if (!entry.record.some((field) => field.trim())) return null;
-        if (++nonblank > MAX_ROWS + 1) throw new WorkspaceRequestError(400, "CSV may contain up to 1000 transactions.");
+        if (++nonblank > maxRows + 1) throw new WorkspaceRequestError(400, `CSV may contain up to ${maxRows} transactions.`);
         return entry;
       }
     });

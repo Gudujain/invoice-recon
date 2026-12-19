@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import Alert from '../../components/common/Alert.jsx'
 import { useAuth } from '../../context/useAuth.js'
+import { demoMode } from '../../constants/demoMode.js'
 
 export default function LoginPage() {
   const { state } = useLocation()
@@ -31,7 +32,7 @@ navigate(
     } catch (err) {
       const response = err.response?.data
       setError(
-        response?.message || 'Login failed. Please check your credentials.'
+        response?.message || (demoMode ? 'The demo may still be starting. Please try signing in again.' : 'Login failed. Please check your credentials.')
       )
     } finally {
       setSubmitting(false)
@@ -42,6 +43,7 @@ navigate(
     <main className="mx-auto max-w-lg px-4 py-10 sm:py-16">
       <h1 className="text-2xl font-semibold tracking-tight">Login</h1>
       <p>Login to your account</p>
+      {demoMode && <p className="mt-2 text-sm text-slate-600">Portfolio demo · Use synthetic data only. The first request may take up to a minute while the server wakes up.</p>}
 
       <Alert type="success">{successMessage}</Alert>
       <Alert type="error">{error}</Alert>
@@ -76,7 +78,7 @@ navigate(
           disabled={submitting}
           className="w-full rounded-md bg-black px-4 py-2 text-white disabled:opacity-50"
         >
-          {submitting ? 'Logging in...' : 'Login'}
+          {submitting ? (demoMode ? 'Connecting to demo…' : 'Logging in...') : 'Login'}
         </button>
       </form>
       <p className="mt-4 text-sm">

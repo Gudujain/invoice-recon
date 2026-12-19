@@ -4,11 +4,13 @@ const { transactionQuery } = require("../validators/transaction.validator");
 const { objectId, parse, send } = require("../utils/workspaceApi");
 
 async function preview(req, res) {
-  return send(res, await service.processImport(req.tenant.id, req.body, false), "Bank statement preview ready.");
+  return send(res, await service.processImport(req.tenant.id, req.body, false,
+    { maxRows: req.app.locals.demoMode ? 100 : undefined }), "Bank statement preview ready.");
 }
 
 async function confirm(req, res) {
-  const result = await service.processImport(req.tenant.id, req.body, true);
+  const result = await service.processImport(req.tenant.id, req.body, true,
+    { maxRows: req.app.locals.demoMode ? 100 : undefined });
   const { imported, invalid, duplicates, skipped } = result.summary;
   await audit.record(audit.requestActor(req), "import.completed", req.tenant.id,
     { batchId: result.importBatchId, imported, invalid, duplicates, skipped });

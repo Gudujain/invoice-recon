@@ -13,6 +13,7 @@ import AllocationDialog from './allocations/AllocationDialog.jsx'
 import PaymentDialog from './allocations/PaymentDialog.jsx'
 import { parseAllocationAmount } from './allocations/allocationForm.js'
 import { hundredthsToDecimal, money } from './invoices/invoiceMoney.js'
+import { demoMode } from '../constants/demoMode.js'
 
 export default function ReconciliationPage() {
   const { hasRole } = useRole()
@@ -49,6 +50,11 @@ export default function ReconciliationPage() {
     setFeedback({})
     setMatchingPending(true)
     try {
+      if (demoMode) {
+        await api.post('/reconciliation/run', { limit: 5 })
+        if (mounted.current) refresh('Matching complete.')
+        return
+      }
       requestKey.current ||= crypto.randomUUID()
       const accepted = await startMatching(requestKey.current)
       requestKey.current = null

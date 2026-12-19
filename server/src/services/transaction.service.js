@@ -17,8 +17,8 @@ function compareRow(row, existing) {
   return { ...row, state: "invalid", errors: ["Reference matches a transaction with different details."] };
 }
 
-async function classifyImport(tenantId, csv, importBatchId) {
-  const rows = parseBankCsv(csv);
+async function classifyImport(tenantId, csv, importBatchId, maxRows) {
+  const rows = parseBankCsv(csv, maxRows);
   const references = rows.filter(({ transaction }) => transaction).map(({ transaction }) => transaction.bankReference);
   const stored = await Transaction.find({ tenantId, bankReference: { $in: references } })
     .select("bankReference transactionDate description amountPaise type counterparty importBatchId").lean();
@@ -59,9 +59,9 @@ async function insertRow(tenantId, row, importBatchId) {
 
 async function processImport(tenantId, csv, confirm, {
   importBatchId = confirm ? randomUUID() : undefined,
-  progress = async () => {}
+  progress = async () => {}, maxRows
 } = {}) {
-  const rows = await classifyImport(tenantId, csv, importBatchId);
+  const rows = await classifyImport(tenantId, csv, importBatchId, maxRows);
   if (confirm) {
     // The compound unique index is the final concurrency guard.
     await Transaction.init();
