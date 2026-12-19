@@ -1,5 +1,6 @@
 
 import { createBrowserRouter, Navigate } from 'react-router-dom'
+import { demoMode } from '../constants/demoMode.js'
 import AppLayout from '../components/AppLayout.jsx'
 import Dashboard from '../pages/Dashboard.jsx'
 import ForbiddenPage from '../pages/ForbiddenPage.jsx'
@@ -67,7 +68,7 @@ export const router = createBrowserRouter([
             children: [
               { path: '/dashboard', handle: { title: 'Dashboard' }, element: <Dashboard /> },
               { path: '/reconciliation', handle: { title: 'Reconciliation' }, element: <ReconciliationPage /> },
-              { path: '/jobs', handle: { title: 'Job history' }, element: <JobsPage /> },
+              { path: '/jobs', handle: { title: 'Job history' }, element: demoMode ? <Navigate to="/dashboard" replace /> : <JobsPage /> },
               { path: '/reports', handle: { title: 'Reports' }, element: <ReportsPage /> },
             ],
           },

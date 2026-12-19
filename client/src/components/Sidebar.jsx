@@ -1,13 +1,14 @@
 
 import { Link, NavLink } from 'react-router-dom'
 import useRole from '../hooks/useRole.js'
+import { demoMode } from '../constants/demoMode.js'
 
 export default function Sidebar({ pages, open, onNavigate }) {
   const { canManageTeam } = useRole()
 
   const visiblePages = [
     ...pages.filter(({ path }) => {
-      if (path === '/login') return false
+      if (path === '/login' || (demoMode && path === '/jobs')) return false
 
       if (
         ['/audit-logs', '/settings'].includes(path) &&

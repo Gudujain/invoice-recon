@@ -19,6 +19,7 @@ const { notFound, errorHandler } = require("./middleware/errorHandler");
 
 function createApp(settings = apiSettings()) {
   const app = express();
+  app.locals.demoMode = settings.demoMode === true;
   app.disable("x-powered-by");
   app.set("trust proxy", settings.trustProxy);
   app.use(helmet({ strictTransportSecurity: settings.production ? undefined : false }));
@@ -45,7 +46,7 @@ function createApp(settings = apiSettings()) {
   app.use("/api/dashboard", dashboardRoutes);
   app.use("/api/allocations", allocationRoutes);
   app.use("/api/reconciliation", reconciliationRoutes);
-  app.use("/api/jobs", jobRoutes);
+  if (!app.locals.demoMode) app.use("/api/jobs", jobRoutes);
   app.use("/api/audit-logs", auditRoutes);
   app.use("/api/reports", reportRoutes);
   app.use(notFound);

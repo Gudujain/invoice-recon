@@ -48,6 +48,7 @@ function apiSettings(env = process.env) {
   const production = env.NODE_ENV === "production";
   return {
     production,
+    demoMode: env.DEMO_MODE === "true",
     clientOrigin: clientOrigin(env, production),
     trustProxy: trustedProxies(env.TRUST_PROXY),
     port: integer(env, "PORT", 5000, 65535),
